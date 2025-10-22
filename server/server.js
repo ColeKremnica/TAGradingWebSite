@@ -29,6 +29,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const dbPath = path.resolve(__dirname, "./data/courses.db");
 
+// === Serve static frontend ===
+// Resolves to "../client" relative to server.js
+app.use(express.static(path.resolve(__dirname, "../client")));
+
 // Initialize SQLite DB
 const db = new Database(dbPath);
 db.pragma('foreign_keys = ON'); // enforce foreign key constraints
@@ -459,6 +463,8 @@ app.post("/api/grades", (req, res) => {
     }
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
+
+app.use(express.static(path.join(__dirname, "")));
 
 // ==========================
 // Start server

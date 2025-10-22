@@ -1,11 +1,99 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <script defer src="lab3.js"></script>
-    <title>SE 3316 - Lab 3</title>
-  </head>
-  <body>
-  </body>
+<head>
+  <meta charset="UTF-8" />
+  <title>Course Management</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <h1>Course Management Dashboard</h1>
+  <nav>
+    <button data-tab="courses">Courses</button>
+    <button data-tab="members">Members</button>
+    <button data-tab="sheets">Signup Sheets</button>
+    <button data-tab="slots">Slots</button>
+    <button data-tab="signups">Signups</button>
+    <button data-tab="grades">Grades</button>
+  </nav>
+
+  <section id="courses" class="tab active">
+    <h2>Manage Courses</h2>
+    <form id="createCourseForm">
+      <input type="number" name="termCode" placeholder="Term Code (1–9999)" required />
+      <input type="text" name="courseName" placeholder="Course Name" maxlength="100" required />
+      <input type="number" name="section" placeholder="Section" min="1" max="99" />
+      <button type="submit">Create Course</button>
+    </form>
+    <button id="loadCourses">Load Courses</button>
+    <ul id="courseList"></ul>
+  </section>
+
+  <section id="members" class="tab">
+    <h2>Manage Members</h2>
+    <form id="addMembersForm">
+      <input type="number" name="termCode" placeholder="Term Code" required />
+      <input type="number" name="section" placeholder="Section" value="1" />
+      <textarea name="members" placeholder='[{"memberID":"A1234567","firstName":"Cole","lastName":"Kremnica","role":"student"}]' required></textarea>
+      <button type="submit">Add Members</button>
+    </form>
+    <button id="loadMembers">Load Members</button>
+    <ul id="memberList"></ul>
+  </section>
+
+  <section id="sheets" class="tab">
+    <h2>Manage Signup Sheets</h2>
+    <form id="createSheetForm">
+      <input type="number" name="termCode" placeholder="Term Code" required />
+      <input type="number" name="section" placeholder="Section" value="1" />
+      <input type="text" name="assignmentName" placeholder="Assignment Name" maxlength="100" required />
+      <input type="number" name="notBefore" placeholder="Not Before (timestamp)" required />
+      <input type="number" name="notAfter" placeholder="Not After (timestamp)" required />
+      <button type="submit">Create Sheet</button>
+    </form>
+    <button id="loadSheets">Load Sheets</button>
+    <ul id="sheetList"></ul>
+  </section>
+
+  <section id="slots" class="tab">
+    <h2>Manage Slots</h2>
+    <form id="addSlotsForm">
+      <input type="number" name="sheetID" placeholder="Sheet ID" required />
+      <input type="number" name="start" placeholder="Start Time (timestamp)" required />
+      <input type="number" name="slotDuration" placeholder="Duration (1-240)" required />
+      <input type="number" name="numSlots" placeholder="Number of Slots (1-99)" required />
+      <input type="number" name="maxMembers" placeholder="Max Members (1-99)" required />
+      <button type="submit">Add Slots</button>
+    </form>
+    <button id="loadSlots">Load Slots</button>
+    <ul id="slotList"></ul>
+  </section>
+
+  <section id="signups" class="tab">
+    <h2>Signups</h2>
+    <form id="signupForm">
+      <input type="number" name="sheetID" placeholder="Sheet ID" required />
+      <input type="number" name="slotID" placeholder="Slot ID" required />
+      <input type="text" name="memberID" placeholder="Member ID (8 char)" required />
+      <input type="number" name="termCode" placeholder="Term Code" required />
+      <input type="number" name="section" placeholder="Section" value="1" />
+      <button type="submit">Sign Up</button>
+    </form>
+  </section>
+
+  <section id="grades" class="tab">
+    <h2>Grades</h2>
+    <form id="gradeForm">
+      <input type="text" name="memberID" placeholder="Member ID" required />
+      <input type="number" name="slotID" placeholder="Slot ID" required />
+      <input type="number" name="grade" placeholder="Grade (0–999)" required />
+      <textarea name="comment" placeholder="Comment" maxlength="500"></textarea>
+      <button type="submit">Submit Grade</button>
+    </form>
+    <button id="loadGrades">Load Grades for Slot</button>
+    <input type="number" id="gradeSlotID" placeholder="Slot ID to view" />
+    <ul id="gradeList"></ul>
+  </section>
+
+  <script src="lab3.js"></script>
+</body>
 </html>
