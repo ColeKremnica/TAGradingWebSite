@@ -216,32 +216,69 @@ document.getElementById("deleteAllMembers").addEventListener("click", async () =
 // ========== SIGNUP SHEETS ==========
 document.getElementById("createSheetForm").addEventListener("submit", async e => {
   e.preventDefault();
+
   const data = Object.fromEntries(new FormData(e.target));
-  const res = await fetch("/api/signup-sheets", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(data)
-  });
-  alert((await res.json()).message || "Created");
+
+  // Convert date-time strings to Unix timestamps (seconds)
+  if (data.notBefore) data.notBefore = Math.floor(new Date(data.notBefore).getTime() / 1000);
+  if (data.notAfter) data.notAfter = Math.floor(new Date(data.notAfter).getTime() / 1000);
+
+  try {
+    const res = await fetch("/api/signup-sheets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    });
+
+    const result = await res.json();
+    alert(result.message || "Signup sheet created");
+  } catch (err) {
+    console.error(err);
+    alert("Failed to create signup sheet");
+  }
 });
 
 document.getElementById("loadSheets").addEventListener("click", async () => {
-  const termCode = prompt("Term code?");
-  const res = await fetch(`/api/signup-sheets?termCode=${termCode}`);
-  const sheets = await res.json();
-  const list = document.getElementById("sheetList");
-  list.innerHTML = "";
-  sheets.forEach(s => {
-    const li = document.createElement("li");
-    li.innerHTML = `ID ${s.sheetID}: ${sanitize(s.assignmentName)} <button data-id="${s.sheetID}">Delete</button>`;
-    list.appendChild(li);
-  });
-  list.querySelectorAll("button").forEach(btn =>
-    btn.addEventListener("click", async () => {
-      await fetch(`/api/signup-sheets/${btn.dataset.id}`, { method: "DELETE" });
-      btn.parentElement.remove();
-    })
-  );
+  const termCode = document.getElementById("loadTermCode").value;
+  if (!termCode) {
+    alert("Please enter a term code.");
+    return;
+  }
+
+  try {
+    const res = await fetch(`/api/signup-sheets?termCode=${termCode}`);
+    const sheets = await res.json();
+
+    const list = document.getElementById("sheetList");
+    list.innerHTML = "";
+
+    sheets.forEach(s => {
+      const li = document.createElement("li");
+
+      const notBeforeStr = new Date(s.notBefore * 1000).toLocaleString();
+      const notAfterStr = new Date(s.notAfter * 1000).toLocaleString();
+
+      li.innerHTML = `
+        ID ${s.sheetID}: ${sanitize(s.assignmentName)}
+        | Not Before: ${notBeforeStr}
+        | Not After: ${notAfterStr}
+        <button data-id="${s.sheetID}">Delete</button>
+      `;
+      list.appendChild(li);
+    });
+
+    // Delete button for each sheet
+    list.querySelectorAll("button").forEach(btn =>
+      btn.addEventListener("click", async () => {
+        await fetch(`/api/signup-sheets/${btn.dataset.id}`, { method: "DELETE" });
+        btn.parentElement.remove();
+      })
+    );
+
+  } catch (err) {
+    console.error(err);
+    alert("Failed to load signup sheets.");
+  }
 });
 
 // ========== SLOTS ==========

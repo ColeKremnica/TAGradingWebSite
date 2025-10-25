@@ -95,14 +95,18 @@
       <input type="text" name="assignmentName" maxlength="100" required />
 
       <label>Not Before (timestamp):</label>
-      <input type="number" name="notBefore" required />
+      <input type="datetime-local" name="notBefore" required />
 
       <label>Not After (timestamp):</label>
-      <input type="number" name="notAfter" required />
+      <input type="datetime-local" name="notAfter" required />
       
       <button type="submit">Create Sheet</button>
     </form>
+    
     <button id="loadSheets">Load Sheets</button>
+    <label>Term Code to Load:</label>
+    <input type="number" id="loadTermCode" placeholder="Enter term code" />
+
     <ul id="sheetList"></ul>
   </section>
 
@@ -114,10 +118,10 @@
       <input type="number" name="sheetID" required />
 
       <label>Start Time (timestamp):</label>
-      <input type="number" name="start" required />
+      <input type="datetime-local" name="start" required />
 
-      <label>Slot Duration (1–240 min):</label>
-      <input type="number" name="slotDuration" required />
+      <label>Slot Duration (1-240 min):</label>
+      <input type="datetime-local" name="slotDuration" required />
 
       <label>Number of Slots (1-99):</label>
       <input type="number" name="numSlots" required />
