@@ -59,12 +59,25 @@
       <option value="">Select Role</option>
       <option value="student">Student</option>
       <option value="instructor">Instructor</option>
+
     </select>
 
     <button type="submit">Add Member</button>
   </form>
 
-  <button id="loadMembers">Load Members</button>
+    <!-- Load Members -->
+  <h3>View Members</h3>
+  <form id="loadMembersForm">
+    <label>Term Code:</label>
+    <input type="number" name="termCode" required />
+
+    <label>Section:</label>
+    <input type="number" name="section" value="1" />
+
+    <button type="submit">Load Members</button> 
+    <button id="deleteAllMembers">Delete All Members</button>
+  </form>
+
   <ul id="memberList"></ul>
 </section>
 

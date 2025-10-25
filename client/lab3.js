@@ -140,19 +140,77 @@ document.getElementById("addMembersForm").addEventListener("submit", async e => 
 });
 
 // === Load Members ===
-document.getElementById("loadMembers").addEventListener("click", async () => {
-  const termCode = prompt("Term code?");
-  const section = prompt("Section?", "1");
+document.getElementById("loadMembersForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+
+  const formData = new FormData(e.target);
+  const form = Object.fromEntries(formData.entries());
+
+  const termCode = form.termCode;
+  const section = form.section || 1;
+
   const res = await fetch(`/api/courses/members?termCode=${termCode}&section=${section}`);
   const members = await res.json();
 
   const list = document.getElementById("memberList");
   list.innerHTML = "";
-  members.forEach(m => {
+
+  if (!Array.isArray(members) || members.length === 0) {
+    list.innerHTML = "<li>No members found.</li>";
+    return;
+  }
+
+  members.forEach((m) => {
     const li = document.createElement("li");
+    li.dataset.memberId = m.memberID;
     li.textContent = `${sanitize(m.memberID)}: ${sanitize(m.firstName)} ${sanitize(m.lastName)} (${sanitize(m.role)})`;
     list.appendChild(li);
   });
+});
+
+// === delete members ===
+document.getElementById("deleteAllMembers").addEventListener("click", async () => {
+  const listItems = document.querySelectorAll("#memberList li");
+  if (listItems.length === 0) {
+    alert("No members to delete.");
+    return;
+  }
+
+  if (!confirm("Are you sure you want to delete ALL members in this list?")) return;
+
+  // Extract memberIDs from the displayed list
+  const memberIDs = Array.from(listItems)
+    .map(li => li.dataset.memberId)
+    .filter(id => id); // remove undefined
+
+  if (memberIDs.length === 0) {
+    alert("No valid member IDs found.");
+    return;
+  }
+
+  // Get termCode and section from the Load Members form
+  const termCode = Number(document.querySelector("#loadMembersForm input[name='termCode']").value);
+  const section = Number(document.querySelector("#loadMembersForm input[name='section']").value) || 1;
+
+  try {
+    const res = await fetch("/api/courses/members", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ memberIDs, termCode, section })
+    });
+
+    const result = await res.json();
+    if (res.ok) {
+      alert(`${result.deletedCount || 0} members deleted`);
+      // Reload members
+      document.getElementById("loadMembersForm").dispatchEvent(new Event("submit"));
+    } else {
+      alert(`Error deleting members: ${result.error}`);
+    }
+  } catch (err) {
+    console.error(err);
+    alert("Failed to delete members.");
+  }
 });
 
 // ========== SIGNUP SHEETS ==========

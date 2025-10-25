@@ -170,24 +170,27 @@ app.delete("/api/courses", (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+// ===============================
+// === Add members to a course ===
+// ===============================
 
-// ==========================
-// Members Endpoints
-// ==========================
-
-// Add members to a course
 app.post("/api/courses/members", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
-  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
+  const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
+  const section = sanitizeNumber(Number(req.body.section) || 1, 1, 99);
   const members = sanitizeArray(req.body.members, 50);
 
-  if (!Array.isArray(members)) return res.status(400).json({ error: "Members must be an array" });
+  if (!Array.isArray(members))
+    return res.status(400).json({ error: "Members must be an array" });
 
-  // Validate that course exists
+  // Validate course existence
   const course = db.prepare(`SELECT * FROM courses WHERE termCode=? AND section=?`).get(termCode, section);
   if (!course) return res.status(404).json({ error: "Course not found" });
 
-  const insert = db.prepare(`INSERT INTO members (memberID, firstName, lastName, role, termCode, section) VALUES (?, ?, ?, ?, ?, ?)`);
+  const insert = db.prepare(`
+    INSERT INTO members (memberID, firstName, lastName, role, termCode, section)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+
   let added = 0, ignored = [];
 
   for (const m of members) {
@@ -208,10 +211,12 @@ app.post("/api/courses/members", (req, res) => {
       if (err.message.includes("UNIQUE")) ignored.push(id);
     }
   }
+
   res.json({ addedCount: added, ignored });
 });
 
-// Get members for a course (optionally filter by role)
+
+// === Get members for a course (optionally filter by role) ===
 app.get("/api/courses/members", (req, res) => {
   const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
   const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
@@ -221,23 +226,34 @@ app.get("/api/courses/members", (req, res) => {
   const params = [termCode, section];
   if (role) { query += " AND role=?"; params.push(role); }
 
-  try { res.json(db.prepare(query).all(...params)); }
-  catch (err) { res.status(500).json({ error: err.message }); }
+  try {
+    res.json(db.prepare(query).all(...params));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
-// Delete members from a course
-app.delete("/api/courses/members", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
-  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
-  let memberIDs = sanitizeArray(req.body.memberIDs, 50).map(id => sanitizeString(id, 8)).filter(id => id.length === 8);
 
-  if (!memberIDs.length) return res.status(400).json({ error: "memberIDs must be valid" });
+// === Delete members from a course ===
+app.delete("/api/courses/members", (req, res) => {
+  const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
+  const section = sanitizeNumber(Number(req.body.section) || 1, 1, 99);
+  const memberIDs = sanitizeArray(req.body.memberIDs, 50)
+    .map(id => sanitizeString(id, 8))
+    .filter(id => id.length === 8);
+
+  if (!memberIDs.length)
+    return res.status(400).json({ error: "memberIDs must be valid" });
 
   const placeholders = memberIDs.map(() => "?").join(",");
   const query = `DELETE FROM members WHERE memberID IN (${placeholders}) AND termCode=? AND section=?`;
 
-  try { res.json({ deletedCount: db.prepare(query).run(...memberIDs, termCode, section).changes }); }
-  catch (err) { res.status(500).json({ error: err.message }); }
+  try {
+    const result = db.prepare(query).run(...memberIDs, termCode, section);
+    res.json({ deletedCount: result.changes });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // ==========================
@@ -246,8 +262,8 @@ app.delete("/api/courses/members", (req, res) => {
 
 // Create signup sheet
 app.post("/api/signup-sheets", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
-  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
+  const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
+  const section = sanitizeNumber(Number(req.body.section) || 1, 1, 99);
   const assignmentName = sanitizeString(req.body.assignmentName, 100);
   const notBefore = sanitizeNumber(Number(req.body.notBefore));
   const notAfter = sanitizeNumber(Number(req.body.notAfter));
