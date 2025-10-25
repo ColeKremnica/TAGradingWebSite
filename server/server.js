@@ -131,9 +131,9 @@ function sanitizeArray(arr, maxLen) {
 
 // Create a course
 app.post("/api/courses", (req, res) => {
-  const termCode = sanitizeNumber(req.body.termCode, 1, 9999);
+  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
   const courseName = sanitizeString(req.body.courseName, 100);
-  const section = sanitizeNumber(req.body.section || 1, 1, 99);
+  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
 
   if (!termCode) return res.status(400).json({ error: "Invalid term code" });
   if (!courseName) return res.status(400).json({ error: "Course name required" });
@@ -156,14 +156,19 @@ app.get("/api/courses", (req, res) => {
 
 // Delete a course
 app.delete("/api/courses", (req, res) => {
-  const termCode = sanitizeNumber(req.body.termCode, 1, 9999);
-  const section = sanitizeNumber(req.body.section || 1, 1, 99);
+  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
+  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
+
+  if (!termCode) return res.status(400).json({ error: "Invalid term code" })
 
   try {
     const result = db.prepare(`DELETE FROM courses WHERE termCode=? AND section=?`).run(termCode, section);
     if (!result.changes) return res.status(404).json({ error: "Course not found" });
     res.json({ message: "Course deleted" });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) {
+    console.error("Delete error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // ==========================
@@ -172,8 +177,8 @@ app.delete("/api/courses", (req, res) => {
 
 // Add members to a course
 app.post("/api/courses/members", (req, res) => {
-  const termCode = sanitizeNumber(req.body.termCode, 1, 9999);
-  const section = sanitizeNumber(req.body.section || 1, 1, 99);
+  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
+  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
   const members = sanitizeArray(req.body.members, 50);
 
   if (!Array.isArray(members)) return res.status(400).json({ error: "Members must be an array" });
@@ -222,8 +227,8 @@ app.get("/api/courses/members", (req, res) => {
 
 // Delete members from a course
 app.delete("/api/courses/members", (req, res) => {
-  const termCode = sanitizeNumber(req.body.termCode, 1, 9999);
-  const section = sanitizeNumber(req.body.section || 1, 1, 99);
+  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
+  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
   let memberIDs = sanitizeArray(req.body.memberIDs, 50).map(id => sanitizeString(id, 8)).filter(id => id.length === 8);
 
   if (!memberIDs.length) return res.status(400).json({ error: "memberIDs must be valid" });
@@ -241,11 +246,11 @@ app.delete("/api/courses/members", (req, res) => {
 
 // Create signup sheet
 app.post("/api/signup-sheets", (req, res) => {
-  const termCode = sanitizeNumber(req.body.termCode, 1, 9999);
-  const section = sanitizeNumber(req.body.section || 1, 1, 99);
+  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
+  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
   const assignmentName = sanitizeString(req.body.assignmentName, 100);
-  const notBefore = sanitizeNumber(req.body.notBefore);
-  const notAfter = sanitizeNumber(req.body.notAfter);
+  const notBefore = sanitizeNumber(Number(req.body.notBefore));
+  const notAfter = sanitizeNumber(Number(req.body.notAfter));
 
   if (!termCode || !assignmentName || !notBefore || !notAfter)
     return res.status(400).json({ error: "Missing required parameters" });
@@ -284,11 +289,11 @@ app.delete("/api/signup-sheets/:sheetID", (req, res) => {
 
 // Create slots for a signup sheet
 app.post("/api/slots", (req, res) => {
-  const sheetID = sanitizeNumber(req.body.sheetID);
-  const start = sanitizeNumber(req.body.start);
-  const slotDuration = sanitizeNumber(req.body.slotDuration, 1, 240);
-  const numSlots = sanitizeNumber(req.body.numSlots, 1, 99);
-  const maxMembers = sanitizeNumber(req.body.maxMembers, 1, 99);
+  const sheetID = sanitizeNumber(Number(req.body.sheetID));
+  const start = sanitizeNumber(Number(req.body.start));
+  const slotDuration = sanitizeNumber(Number(req.body.slotDuration), 1, 240);
+  const numSlots = sanitizeNumber(Number(req.body.numSlots), 1, 99);
+  const maxMembers = sanitizeNumber(Number(req.body.maxMembers), 1, 99);
 
   if (!sheetID || !start || !slotDuration || !numSlots || !maxMembers)
     return res.status(400).json({ error: "Missing required parameters" });
@@ -309,8 +314,8 @@ app.post("/api/slots", (req, res) => {
 app.put("/api/slots/:slotID", (req, res) => {
   const slotID = sanitizeNumber(Number(req.params.slotID));
   let startTime = sanitizeNumber(req.body.startTime);
-  let slotDuration = sanitizeNumber(req.body.slotDuration, 1, 240);
-  let maxMembers = sanitizeNumber(req.body.maxMembers, 1, 50);
+  let slotDuration = sanitizeNumber(Number(req.body.slotDuration), 1, 240);
+  let maxMembers = sanitizeNumber(Number(req.body.maxMembers), 1, 50);
 
   // Fetch the existing slot
   const slot = db.prepare(`SELECT * FROM slots WHERE slotID=?`).get(slotID);
@@ -342,11 +347,11 @@ app.put("/api/slots/:slotID", (req, res) => {
 
 // Member signs up for a slot
 app.post("/api/signups", (req, res) => {
-  const sheetID = sanitizeNumber(req.body.sheetID);
-  const slotID = sanitizeNumber(req.body.slotID);
+  const sheetID = sanitizeNumber(Number(req.body.sheetID));
+  const slotID = sanitizeNumber(Number(req.body.slotID));
   const memberID = sanitizeString(req.body.memberID, 8);
-  const termCode = sanitizeNumber(req.body.termCode, 1, 9999);
-  const section = sanitizeNumber(req.body.section || 1, 1, 99);
+  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
+  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
 
   if (!sheetID || !slotID || !memberID || !termCode)
     return res.status(400).json({ error: "Missing parameters" });
@@ -380,10 +385,10 @@ app.post("/api/signups", (req, res) => {
 
 // Delete a signup
 app.delete("/api/signups", (req, res) => {
-  const sheetID = sanitizeNumber(req.body.sheetID);
+  const sheetID = sanitizeNumber(Number(req.body.sheetID));
   const memberID = sanitizeString(req.body.memberID, 8);
-  const termCode = sanitizeNumber(req.body.termCode, 1, 9999);
-  const section = sanitizeNumber(req.body.section || 1, 1, 99);
+  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
+  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
 
   if (!sheetID || !memberID || !termCode)
     return res.status(400).json({ error: "Missing parameters" });
@@ -435,8 +440,8 @@ app.get("/api/grades/slot/:slotID", (req, res) => {
 // Enter or update a grade/comment
 app.post("/api/grades", (req, res) => {
   const memberID = sanitizeString(req.body.memberID, 8);
-  const slotID = sanitizeNumber(req.body.slotID);
-  const grade = sanitizeNumber(req.body.grade, 0, 999);
+  const slotID = sanitizeNumber(Number(req.body.slotID));
+  const grade = sanitizeNumber(Number(req.body.grade, 0, 999));
   const comment = sanitizeString(req.body.comment || "", 500);
 
   if (!memberID || !slotID) return res.status(400).json({ error: "memberID and slotID required" });

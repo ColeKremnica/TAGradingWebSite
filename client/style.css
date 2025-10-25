@@ -1,37 +1,101 @@
 body {
   font-family: Arial, sans-serif;
-  background: #f8f9fa;
+  margin: 0;
   padding: 20px;
+  background: #f7f8fa;
+  color: #333;
+}
+
+h1 {
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+nav {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 20px;
 }
 
 nav button {
-  margin: 5px;
-  padding: 10px;
+  background: #0066cc;
+  color: white;
+  border: none;
+  padding: 10px 16px;
+  border-radius: 6px;
   cursor: pointer;
+  transition: background 0.2s;
 }
 
+nav button:hover {
+  background: #004999;
+}
+
+/* === Tab Styling === */
 .tab {
   display: none;
-  margin-top: 20px;
   background: white;
-  padding: 15px;
-  border-radius: 8px;
+  border-radius: 10px;
+  padding: 20px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
 }
 
 .tab.active {
   display: block;
 }
 
+/* === Form Layouts === */
 form {
+  display: flex;
+  flex-direction: column;
+  width: 350px;
+  gap: 10px;
   margin-bottom: 15px;
 }
 
-input, textarea, button {
-  margin: 5px;
+input,
+textarea,
+button {
+  font-size: 1em;
   padding: 8px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
 }
 
+button {
+  background: #007bff;
+  color: white;
+  border: none;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+button:hover {
+  background: #0056b3;
+}
+
+textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+
+/* === List Styles === */
 ul {
-  list-style: none;
-  padding-left: 0;
+  list-style-type: none;
+  padding: 0;
+}
+
+ul li {
+  background: #f0f0f0;
+  margin: 6px 0;
+  padding: 8px;
+  border-radius: 6px;
+}
+
+/* === Responsive adjustments === */
+@media (max-width: 600px) {
+  form {
+    width: 100%;
+  }
 }
