@@ -36,126 +36,144 @@
   </section>
 
   <!-- MEMBERS -->
-<section id="members" class="tab">
-  <h2>Manage Members</h2>
-  <form id="addMembersForm">
-    <label>Term Code:</label>
-    <input type="number" name="termCode" required />
+  <section id="members" class="tab">
+    <h2>Manage Members</h2>
 
-    <label>Section:</label>
-    <input type="number" name="section" value="1" />
+    <!-- Add Members -->
+    <form id="addMembersForm">
+      <label>Term Code:</label>
+      <select id="membersTerm" name="termCode" required></select>
 
-    <label>Member ID:</label>
-    <input type="text" name="memberID" placeholder="e.g. 12345678" maxlength="8" required />
+      <label>Section:</label>
+      <input type="number" id="membersSection" name="section" placeholder="1-99" required />
 
-    <label>First Name:</label>
-    <input type="text" name="firstName" placeholder="e.g. Cole" required />
+      <label>Member ID:</label>
+      <input type="text" name="memberID" maxlength="8" required />
 
-    <label>Last Name:</label>
-    <input type="text" name="lastName" placeholder="e.g. Kremnica" required />
+      <label>First Name:</label>
+      <input type="text" name="firstName" required />
 
-    <label>Role:</label>
-    <select name="role" required>
-      <option value="">Select Role</option>
-      <option value="student">Student</option>
-      <option value="instructor">Instructor</option>
+      <label>Last Name:</label>
+      <input type="text" name="lastName" required />
 
-    </select>
+      <label>Role:</label>
+      <select name="role" required>
+        <option value="student">Student</option>
+        <option value="instructor">Instructor</option>
+      </select>
 
-    <button type="submit">Add Member</button>
-  </form>
+      <button type="submit">Add Member</button>
+    </form>
 
     <!-- Load Members -->
-  <h3>View Members</h3>
-  <form id="loadMembersForm">
-    <label>Term Code:</label>
-    <input type="number" name="termCode" required />
+    <h3>View Members</h3>
+    <form id="loadMembersForm">
+      <label>Term Code:</label>
+      <select id="loadMembersTerm" name="termCode" required></select>
 
-    <label>Section:</label>
-    <input type="number" name="section" value="1" />
+      <label>Section:</label>
+      <input type="number" id="loadMembersSection" name="section" placeholder="1-99" required />
 
-    <button type="submit">Load Members</button> 
-    <button id="deleteAllMembers">Delete All Members</button>
-  </form>
+      <button type="submit">Load Members</button>
+      <button type="button" id="deleteAllMembers">Delete All Members</button>
+    </form>
 
-  <ul id="memberList"></ul>
-</section>
+    <ul id="memberList"></ul>
+  </section>
 
   <!-- SIGNUP SHEETS -->
   <section id="sheets" class="tab">
     <h2>Manage Signup Sheets</h2>
     <form id="createSheetForm">
       <label>Term Code:</label>
-      <input type="number" name="termCode" required />
+      <select id="sheetsTerm" name="termCode" required></select>
 
       <label>Section:</label>
-      <input type="number" name="section" value="1" />
+      <input type="number" id="sheetsSection" name="section" placeholder="1-99" required />
 
       <label>Assignment Name:</label>
       <input type="text" name="assignmentName" maxlength="100" required />
 
-      <label>Not Before (timestamp):</label>
+      <label>Not Before:</label>
       <input type="datetime-local" name="notBefore" required />
 
-      <label>Not After (timestamp):</label>
+      <label>Not After:</label>
       <input type="datetime-local" name="notAfter" required />
-      
+
       <button type="submit">Create Sheet</button>
     </form>
-    
-    <button id="loadSheets">Load Sheets</button>
-    <label>Term Code to Load:</label>
-    <input type="number" id="loadTermCode" placeholder="Enter term code" />
 
+    <button id="loadSheets">Load Sheets</button>
     <ul id="sheetList"></ul>
   </section>
 
   <!-- SLOTS -->
   <section id="slots" class="tab">
     <h2>Manage Slots</h2>
+
     <form id="addSlotsForm">
+      <label>Term Code:</label>
+      <select id="slotsTerm" name="termCode" required></select>
+
+      <label>Section:</label>
+      <input type="number" id="slotsSection" name="section" placeholder="1-99" required />
+
       <label>Sheet ID:</label>
       <input type="number" name="sheetID" required />
 
-      <label>Start Time (timestamp):</label>
+      <label>Start Time:</label>
       <input type="datetime-local" name="start" required />
 
-      <label>Slot Duration (1-240 min):</label>
-      <input type="datetime-local" name="slotDuration" required />
+      <label>Slot Duration (minutes):</label>
+      <input type="number" name="slotDuration" required />
 
-      <label>Number of Slots (1-99):</label>
+      <label>Number of Slots:</label>
       <input type="number" name="numSlots" required />
 
-      <label>Max Members (1-99):</label>
+      <label>Max Members per Slot:</label>
       <input type="number" name="maxMembers" required />
-      
+
       <button type="submit">Add Slots</button>
     </form>
-    <button id="loadSlots">Load Slots</button>
-    <ul id="slotList"></ul>
   </section>
 
   <!-- SIGNUPS -->
   <section id="signups" class="tab">
-    <h2>Signups</h2>
-    <form id="signupForm">
-      <label>Sheet ID:</label>
-      <input type="number" name="sheetID" required />
+    <h2>Manage Signups</h2>
 
-      <label>Slot ID:</label>
-      <input type="number" name="slotID" required />
-
-      <label>Member ID:</label>
-      <input type="text" name="memberID" placeholder="8 characters" required />
-
+    <!-- Member signs up for a slot -->
+    <form id="addSignupForm">
       <label>Term Code:</label>
-      <input type="number" name="termCode" required />
+      <select id="signupTerm" name="termCode" required></select>
 
       <label>Section:</label>
-      <input type="number" name="section" value="1" />
-      
+      <input type="number" id="signupSection" name="section" placeholder="1-99" required />
+
+      <label>Member ID:</label>
+      <input type="text" name="memberID" maxlength="8" required />
+
+      <label>Sheet ID:</label>
+      <input type="number" name="sheetID" id="signupSheetID" required />
+
+      <button type="button" id="loadSlotsForSheet">Load Slots for this Sheet</button>
+
+      <label>Slot ID:</label>
+      <select name="slotID" id="slotSelect" required>
+        <option value="">Select a slot</option>
+      </select>
+
       <button type="submit">Sign Up</button>
     </form>
+
+    <!-- Load signups -->
+    <h3>View Signups</h3>
+    <form id="loadSignupsForm">
+      <label>Sheet ID:</label>
+      <input type="number" name="sheetID" required />
+      <button type="submit">Load Signups</button>
+    </form>
+
+    <ul id="signupList"></ul>
   </section>
 
   <!-- GRADES -->

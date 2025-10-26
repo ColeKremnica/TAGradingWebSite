@@ -111,8 +111,9 @@ function sanitizeString(str, maxLen) {
 }
 
 // Sanitize number inputs and enforce min/max constraints
+// Sanitize number inputs and enforce min/max constraints
 function sanitizeNumber(num, min, max) {
-  if (typeof num !== "number") return null;
+  if (!Number.isInteger(num)) return null;
   if (min !== undefined && num < min) return null;
   if (max !== undefined && num > max) return null;
   return num;
@@ -131,12 +132,15 @@ function sanitizeArray(arr, maxLen) {
 
 // Create a course
 app.post("/api/courses", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
+  const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
   const courseName = sanitizeString(req.body.courseName, 100);
-  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
+  const section = sanitizeNumber(Number(req.body.section) || 1, 1, 99);
 
-  if (!termCode) return res.status(400).json({ error: "Invalid term code" });
+   if (termCode === null) return res.status(400).json({ error: "Term code must be 1-9999" });
+  if (section === null) return res.status(400).json({ error: "Section must be 1-99" });
   if (!courseName) return res.status(400).json({ error: "Course name required" });
+
+  
 
   try {
     db.prepare(`INSERT INTO courses (termCode, courseName, section) VALUES (?, ?, ?)`)
@@ -159,7 +163,8 @@ app.delete("/api/courses", (req, res) => {
   const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
   const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
 
-  if (!termCode) return res.status(400).json({ error: "Invalid term code" })
+  if (termCode === null) return res.status(400).json({ error: "Term code must be 1-9999" });
+  if (section === null) return res.status(400).json({ error: "Section must be 1-99" });
 
   try {
     const result = db.prepare(`DELETE FROM courses WHERE termCode=? AND section=?`).run(termCode, section);
@@ -179,6 +184,9 @@ app.post("/api/courses/members", (req, res) => {
   const section = sanitizeNumber(Number(req.body.section) || 1, 1, 99);
   const members = sanitizeArray(req.body.members, 50);
 
+  if (termCode === null) return res.status(400).json({ error: "Term code must be 1-9999" });
+  if (section === null) return res.status(400).json({ error: "Section must be 1-99" });
+  
   if (!Array.isArray(members))
     return res.status(400).json({ error: "Members must be an array" });
 
@@ -222,6 +230,9 @@ app.get("/api/courses/members", (req, res) => {
   const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
   const role = sanitizeString(req.query.role || "", 10);
 
+  if (termCode === null) return res.status(400).json({ error: "Term code must be 1-9999" });
+  if (section === null) return res.status(400).json({ error: "Section must be 1-99" });
+
   let query = `SELECT * FROM members WHERE termCode=? AND section=?`;
   const params = [termCode, section];
   if (role) { query += " AND role=?"; params.push(role); }
@@ -241,6 +252,9 @@ app.delete("/api/courses/members", (req, res) => {
   const memberIDs = sanitizeArray(req.body.memberIDs, 50)
     .map(id => sanitizeString(id, 8))
     .filter(id => id.length === 8);
+
+  if (termCode === null) return res.status(400).json({ error: "Term code must be 1-9999" });
+  if (section === null) return res.status(400).json({ error: "Section must be 1-99" });
 
   if (!memberIDs.length)
     return res.status(400).json({ error: "memberIDs must be valid" });
@@ -268,8 +282,10 @@ app.post("/api/signup-sheets", (req, res) => {
   const notBefore = sanitizeNumber(Number(req.body.notBefore));
   const notAfter = sanitizeNumber(Number(req.body.notAfter));
 
-  if (!termCode || !assignmentName || !notBefore || !notAfter)
-    return res.status(400).json({ error: "Missing required parameters" });
+  if (termCode === null) return res.status(400).json({ error: "Term code must be 1-9999" });
+  if (section === null) return res.status(400).json({ error: "Section must be 1-99" });
+  if (!assignmentName) return res.status(400).json({ error: "Assignment name required" });
+  if (notBefore === null || notAfter === null) return res.status(400).json({ error: "Invalid timestamps" });
 
   try {
     const info = db.prepare(`INSERT INTO signup_sheets (termCode, section, assignmentName, notBefore, notAfter) VALUES (?, ?, ?, ?, ?)`)
@@ -283,7 +299,8 @@ app.get("/api/signup-sheets", (req, res) => {
   const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
   const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
 
-  if (!termCode) return res.status(400).json({ error: "termCode required" });
+  if (termCode === null) return res.status(400).json({ error: "Term code must be 1–9999" });
+  if (section === null) return res.status(400).json({ error: "Section must be 1–99" });
 
   try { res.json(db.prepare(`SELECT * FROM signup_sheets WHERE termCode=? AND section=?`).all(termCode, section)); }
   catch (err) { res.status(500).json({ error: err.message }); }
@@ -299,6 +316,34 @@ app.delete("/api/signup-sheets/:sheetID", (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// Get all signups for a given sheet
+app.get("/api/signups", (req, res) => {
+  const sheetID = sanitizeNumber(Number(req.query.sheetID));
+
+  if (!sheetID) {
+    return res.status(400).json({ error: "Missing sheetID" });
+  }
+
+  try {
+    const signups = db.prepare(`
+      SELECT s.memberID, m.firstName, m.lastName, s.slotID, s.termCode, s.section
+      FROM signups s
+      JOIN members m
+        ON s.memberID = m.memberID
+       AND s.termCode = m.termCode
+       AND s.section = m.section
+      WHERE s.sheetID = ?
+      ORDER BY s.slotID ASC
+    `).all(sheetID);
+
+    res.json(signups);
+  } catch (err) {
+    console.error("Error fetching signups:", err.message);
+    res.status(500).json({ error: "Failed to fetch signups" });
+  }
+});
+
+
 // ==========================
 // Slots Endpoints
 // ==========================
@@ -310,6 +355,13 @@ app.post("/api/slots", (req, res) => {
   const slotDuration = sanitizeNumber(Number(req.body.slotDuration), 1, 240);
   const numSlots = sanitizeNumber(Number(req.body.numSlots), 1, 99);
   const maxMembers = sanitizeNumber(Number(req.body.maxMembers), 1, 99);
+
+  if (sheetID === null) return res.status(400).json({ error: "Invalid sheetID" });
+  if (start === null) return res.status(400).json({ error: "Invalid start time" });
+  if (slotDuration === null) return res.status(400).json({ error: "Slot duration must be 1-240 minutes" });
+  if (numSlots === null) return res.status(400).json({ error: "Number of slots must be 1-99" });
+  if (maxMembers === null) return res.status(400).json({ error: "Max members must be 1-99" });
+  
 
   if (!sheetID || !start || !slotDuration || !numSlots || !maxMembers)
     return res.status(400).json({ error: "Missing required parameters" });
@@ -332,6 +384,8 @@ app.put("/api/slots/:slotID", (req, res) => {
   let startTime = sanitizeNumber(req.body.startTime);
   let slotDuration = sanitizeNumber(Number(req.body.slotDuration), 1, 240);
   let maxMembers = sanitizeNumber(Number(req.body.maxMembers), 1, 50);
+
+  if (slotID === null) return res.status(400).json({ error: "Invalid slotID" });
 
   // Fetch the existing slot
   const slot = db.prepare(`SELECT * FROM slots WHERE slotID=?`).get(slotID);
@@ -357,6 +411,31 @@ app.put("/api/slots/:slotID", (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// === GET Slots by Sheet ID ===
+app.get("/api/slots", (req, res) => {
+  const sheetID = Number(req.query.sheetID);
+
+  if (sheetID === null) return res.status(400).json({ error: "Invalid sheetID" });
+
+  if (!sheetID) {
+    return res.status(400).json({ error: "Missing or invalid sheetID" });
+  }
+
+  try {
+    const slots = db.prepare(`
+      SELECT slotID, sheetID, startTime, slotDuration, maxMembers
+      FROM slots
+      WHERE sheetID = ?
+      ORDER BY startTime ASC
+    `).all(sheetID);
+
+    res.json(slots);
+  } catch (err) {
+    console.error("Error retrieving slots:", err);
+    res.status(500).json({ error: "Failed to fetch slots" });
+  }
+});
+
 // ==========================
 // Signups Endpoints
 // ==========================
@@ -366,8 +445,12 @@ app.post("/api/signups", (req, res) => {
   const sheetID = sanitizeNumber(Number(req.body.sheetID));
   const slotID = sanitizeNumber(Number(req.body.slotID));
   const memberID = sanitizeString(req.body.memberID, 8);
-  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
-  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
+  const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
+  const section = sanitizeNumber(Number(req.body.section) || 1, 1, 99);
+
+  if (!memberID) return res.status(400).json({ error: "memberID required" });
+  if (slotID === null) return res.status(400).json({ error: "Invalid slotID" });
+  if (grade === null) return res.status(400).json({ error: "Grade must be 0-999" });
 
   if (!sheetID || !slotID || !memberID || !termCode)
     return res.status(400).json({ error: "Missing parameters" });
@@ -427,6 +510,8 @@ app.delete("/api/signups", (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+
+
 // ==========================
 // Grades Endpoints
 // ==========================
@@ -434,6 +519,7 @@ app.delete("/api/signups", (req, res) => {
 // Get all members and grades for a given slot
 app.get("/api/grades/slot/:slotID", (req, res) => {
   const slotID = sanitizeNumber(Number(req.params.slotID));
+  if (slotID === null) return res.status(400).json({ error: "Invalid slotID" });
 
   // Validate slot exists
   const slot = db.prepare(`SELECT * FROM slots WHERE slotID=?`).get(slotID);
@@ -460,8 +546,9 @@ app.post("/api/grades", (req, res) => {
   const grade = sanitizeNumber(Number(req.body.grade, 0, 999));
   const comment = sanitizeString(req.body.comment || "", 500);
 
-  if (!memberID || !slotID) return res.status(400).json({ error: "memberID and slotID required" });
-  if (grade < 0 || grade > 999) return res.status(400).json({ error: "Grade must be 0–999" });
+  if (!memberID) return res.status(400).json({ error: "memberID required" });
+  if (slotID === null) return res.status(400).json({ error: "Invalid slotID" });
+  if (grade === null) return res.status(400).json({ error: "Grade must be 0–999" });
 
   try {
     const existing = db.prepare(`SELECT * FROM grades WHERE memberID=? AND slotID=?`).get(memberID, slotID);

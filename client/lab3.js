@@ -42,6 +42,8 @@ document.getElementById("createCourseForm").addEventListener("submit", async (e)
       alert(`Error ${res.status}: ${result.error}`);
     } else {
       alert("Course created successfully!");
+      e.target.reset();           
+      updateAllTermCodes(); 
     }
   } catch (err) {
     console.error("Fetch error:", err);
@@ -281,53 +283,217 @@ document.getElementById("loadSheets").addEventListener("click", async () => {
   }
 });
 
-// ========== SLOTS ==========
+
+// ==========================
+// Add Slots Form
+// ==========================
 document.getElementById("addSlotsForm").addEventListener("submit", async e => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target));
-  const res = await fetch("/api/slots", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(data)
-  });
-  alert((await res.json()).message || "Slots added");
+
+  // Convert start from datetime-local string to Unix timestamp (seconds)
+  data.start = Math.floor(new Date(data.start).getTime() / 1000);
+
+  // Convert numeric fields to numbers
+  data.sheetID = Number(data.sheetID);
+  data.slotDuration = Number(data.slotDuration);
+  data.numSlots = Number(data.numSlots);
+  data.maxMembers = Number(data.maxMembers);
+
+  try {
+    const res = await fetch("/api/slots", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    });
+
+    const result = await res.json();
+    alert(result.message || "Slots added");
+  } catch (err) {
+    console.error(err);
+    alert("Failed to add slots");
+  }
 });
 
-// ========== SIGNUPS ==========
-document.getElementById("signupForm").addEventListener("submit", async e => {
-  e.preventDefault();
-  const data = Object.fromEntries(new FormData(e.target));
-  const res = await fetch("/api/signups", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(data)
-  });
-  alert((await res.json()).message || "Signed up");
+// --- Load Slots for a Given Sheet ---
+document.getElementById("loadSlotsForSheet").addEventListener("click", async () => {
+  const sheetID = Number(document.getElementById("signupSheetID").value);
+  const select = document.getElementById("slotSelect");
+
+  if (!sheetID) {
+    alert("Please enter a valid Sheet ID first.");
+    return;
+  }
+
+  select.innerHTML = '<option value="">Loading...</option>';
+
+  try {
+    const res = await fetch(`/api/slots?sheetID=${sheetID}`);
+    if (!res.ok) throw new Error(`Server returned ${res.status}`);
+    const slots = await res.json();
+
+    select.innerHTML = "";
+
+    if (slots.length === 0) {
+      select.innerHTML = '<option value="">No slots found for this sheet</option>';
+      return;
+    }
+
+    slots.forEach(slot => {
+      const start = new Date(slot.startTime * 1000).toLocaleString();
+      const option = document.createElement("option");
+      option.value = slot.slotID;
+      option.textContent = `Slot ${slot.slotID} - ${start} (${slot.maxMembers} max)`;
+      select.appendChild(option);
+    });
+  } catch (err) {
+    console.error("Failed to load slots:", err);
+    alert("Error loading slots for this sheet");
+  }
 });
+
+// ==========================
+// SIGNUPS
+// ==========================
+
+// === Add Signup ===
+document.getElementById("addSignupForm").addEventListener("submit", async e => {
+  e.preventDefault();
+
+  const data = Object.fromEntries(new FormData(e.target));
+  data.termCode = Number(data.termCode);
+  data.section = Number(data.section);
+  data.sheetID = Number(data.sheetID);
+  data.slotID = Number(data.slotID);
+
+  try {
+    const res = await fetch("/api/signups", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    });
+
+    const result = await res.json();
+    alert(result.message || "Signup successful!");
+  } catch (err) {
+    console.error("Failed to add signup:", err);
+    alert("Failed to add signup");
+  }
+});
+
+
+// === Load Signups ===
+document.getElementById("loadSignupsForm").addEventListener("submit", async e => {
+  e.preventDefault();
+
+  const sheetID = Number(e.target.sheetID.value);
+  const list = document.getElementById("signupList");
+  list.innerHTML = "";
+
+  try {
+    const res = await fetch(`/api/signups?sheetID=${sheetID}`);
+    if (!res.ok) throw new Error(`Server returned ${res.status}`);
+    const signups = await res.json();
+
+    if (signups.length === 0) {
+      list.innerHTML = "<li>No signups found for this sheet.</li>";
+      return;
+    }
+
+    signups.forEach(s => {
+      const li = document.createElement("li");
+      li.textContent = `Member ${s.memberID} → Slot ${s.slotID}`;
+      list.appendChild(li);
+    });
+  } catch (err) {
+    console.error("Failed to load signups:", err);
+    alert("Error loading signups");
+  }
+});
+
+
+
+
 
 // ========== GRADES ==========
-document.getElementById("gradeForm").addEventListener("submit", async e => {
-  e.preventDefault();
-  const data = Object.fromEntries(new FormData(e.target));
-  const res = await fetch("/api/grades", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(data)
-  });
-  alert((await res.json()).message || "Grade updated");
+document.getElementById("loadGrades").addEventListener("click", async () => {
+  const slotID = document.getElementById("gradeSlotID").value.trim();
+  if (!slotID) {
+    alert("Please enter a slot ID.");
+    return;
+  }
+
+  try {
+    const res = await fetch(`/api/grades/slot/${slotID}`);
+    if (!res.ok) throw new Error(`Server returned ${res.status}`);
+    const data = await res.json();
+
+    const list = document.getElementById("gradeList");
+    list.innerHTML = "";
+
+    (data.members || []).forEach(m => {
+      const li = document.createElement("li");
+
+      // Format comments with line breaks
+      const comments = m.comment
+        ? `<br><strong>Comments:</strong><br>${sanitize(m.comment).replace(/\n/g, "<br>")}`
+        : "";
+
+      li.innerHTML = `
+        <strong>${sanitize(m.memberID)}</strong> - 
+        ${sanitize(m.firstName)} ${sanitize(m.lastName)} 
+        : Grade ${m.grade ?? "N/A"}
+        ${comments}
+      `;
+
+      list.appendChild(li);
+    });
+  } catch (err) {
+    console.error("Failed to load grades:", err);
+    alert("Failed to load grades. Check console for details.");
+  }
 });
 
-document.getElementById("loadGrades").addEventListener("click", async () => {
-  const slotID = document.getElementById("gradeSlotID").value;
-  const res = await fetch(`/api/grades/slot/${slotID}`);
-  const data = await res.json();
-  const list = document.getElementById("gradeList");
-  list.innerHTML = "";
-  (data.members || []).forEach(m => {
-    const li = document.createElement("li");
-    li.innerHTML = `${sanitize(m.memberID)} - ${sanitize(m.firstName)} ${sanitize(m.lastName)} : Grade ${m.grade || "N/A"}`;
-    list.appendChild(li);
-  });
+
+// ===== Utility to populate term and section dropdowns =====
+
+// Load all distinct term codes from database
+async function populateTermCodes(selectElementId) {
+  try {
+    const res = await fetch("/api/courses");
+    const courses = await res.json();
+    const termCodes = [...new Set(courses.map(c => c.termCode))].sort((a,b)=>a-b);
+
+    const select = document.getElementById(selectElementId);
+    select.innerHTML = '<option value="">Select Term</option>';
+
+    termCodes.forEach(tc => {
+      const opt = document.createElement("option");
+      opt.value = tc;
+      opt.textContent = tc;
+      select.appendChild(opt);
+    });
+  } catch (err) {
+    console.error("Failed to populate term codes:", err);
+  }
+}
+
+
+// update drop downs
+async function updateAllTermCodes() {
+  await populateTermCodes("membersTerm");
+  await populateTermCodes("loadMembersTerm");
+  await populateTermCodes("sheetsTerm");
+  await populateTermCodes("slotsTerm");
+}
+
+
+
+document.addEventListener("DOMContentLoaded", async () => {
+  await populateTermCodes("membersTerm");
+  await populateTermCodes("loadMembersTerm");
+  await populateTermCodes("sheetsTerm");
+  await populateTermCodes("signupTerm");
 });
 
 
