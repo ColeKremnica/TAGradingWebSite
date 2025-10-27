@@ -241,14 +241,20 @@ document.getElementById("createSheetForm").addEventListener("submit", async e =>
 });
 
 document.getElementById("loadSheets").addEventListener("click", async () => {
-  const termCode = document.getElementById("loadTermCode").value;
+  const termEl = document.getElementById("sheetsTerm");
+  const sectionEl = document.getElementById("sheetsSection");
+
+  // Use nullish coalescing/defaults
+  const termCode = termEl?.value;
+  const section = sectionEl?.value || 1;
+
   if (!termCode) {
-    alert("Please enter a term code.");
+    alert("Please select a term code.");
     return;
   }
 
   try {
-    const res = await fetch(`/api/signup-sheets?termCode=${termCode}`);
+    const res = await fetch(`/api/signup-sheets?termCode=${termCode}&section=${section}`);
     const sheets = await res.json();
 
     const list = document.getElementById("sheetList");
@@ -268,20 +274,33 @@ document.getElementById("loadSheets").addEventListener("click", async () => {
       `;
       list.appendChild(li);
     });
-
-    // Delete button for each sheet
-    list.querySelectorAll("button").forEach(btn =>
-      btn.addEventListener("click", async () => {
-        await fetch(`/api/signup-sheets/${btn.dataset.id}`, { method: "DELETE" });
-        btn.parentElement.remove();
-      })
-    );
-
   } catch (err) {
     console.error(err);
-    alert("Failed to load signup sheets.");
+    alert("Failed to load sheets");
   }
 });
+
+document.getElementById("sheetList").addEventListener("click", async (e) => {
+  if (e.target.tagName === "BUTTON" && e.target.dataset.id) {
+    const sheetID = e.target.dataset.id;
+
+    try {
+      const res = await fetch(`/api/signup-sheets/${sheetID}`, { method: "DELETE" });
+      const data = await res.json();
+
+      if (res.ok) {
+        alert(`Sheet ${sheetID} deleted`);
+        e.target.parentElement.remove(); // remove the <li> from DOM
+      } else {
+        alert(`Error: ${data.error}`);
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Failed to delete sheet");
+    }
+  }
+});
+
 
 
 // ==========================
@@ -402,7 +421,7 @@ document.getElementById("loadSignupsForm").addEventListener("submit", async e =>
 
     signups.forEach(s => {
       const li = document.createElement("li");
-      li.textContent = `Member ${s.memberID} → Slot ${s.slotID}`;
+      li.textContent = `Member ${s.memberID} (${s.firstName} ${s.lastName}) → Slot ${s.slotID}`;
       list.appendChild(li);
     });
   } catch (err) {
@@ -415,13 +434,12 @@ document.getElementById("loadSignupsForm").addEventListener("submit", async e =>
 
 
 
-// ========== GRADES ==========
-document.getElementById("loadGrades").addEventListener("click", async () => {
-  const slotID = document.getElementById("gradeSlotID").value.trim();
-  if (!slotID) {
-    alert("Please enter a slot ID.");
-    return;
-  }
+// ==================== GRADES ====================
+const gradeForm = document.getElementById("gradeForm");
+const loadGradesBtn = document.getElementById("loadGrades");
+
+async function loadGrades(slotID) {
+  if (!slotID) return;
 
   try {
     const res = await fetch(`/api/grades/slot/${slotID}`);
@@ -432,26 +450,74 @@ document.getElementById("loadGrades").addEventListener("click", async () => {
     list.innerHTML = "";
 
     (data.members || []).forEach(m => {
-      const li = document.createElement("li");
-
-      // Format comments with line breaks
       const comments = m.comment
         ? `<br><strong>Comments:</strong><br>${sanitize(m.comment).replace(/\n/g, "<br>")}`
         : "";
-
+      const li = document.createElement("li");
       li.innerHTML = `
         <strong>${sanitize(m.memberID)}</strong> - 
-        ${sanitize(m.firstName)} ${sanitize(m.lastName)} 
+        ${sanitize(m.firstName)} ${sanitize(m.lastName)}
         : Grade ${m.grade ?? "N/A"}
         ${comments}
       `;
-
       list.appendChild(li);
     });
   } catch (err) {
     console.error("Failed to load grades:", err);
     alert("Failed to load grades. Check console for details.");
   }
+}
+
+// Form submit handler
+gradeForm.addEventListener("submit", async e => {
+  e.preventDefault();
+
+  const memberID = e.target.memberID.value.trim();
+  const slotID = e.target.slotID.value.trim();
+  const grade = e.target.grade.value.trim();
+  const comment = e.target.comment.value.trim();
+
+  // Validation
+  if (!memberID || memberID.length !== 8) {
+    alert("Member ID must be exactly 8 characters.");
+    return;
+  }
+  if (!slotID) {
+    alert("Slot ID is required.");
+    return;
+  }
+  const gradeNum = Number(grade);
+  if (isNaN(gradeNum) || gradeNum < 0 || gradeNum > 999) {
+    alert("Grade must be a number between 0 and 999.");
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/grades", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ memberID, slotID: Number(slotID), grade: gradeNum, comment })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Failed to submit grade");
+
+    alert(data.message);
+    gradeForm.reset();
+    loadGrades(slotID); // Update the grade list after submission
+  } catch (err) {
+    console.error("Failed to submit grade:", err);
+    alert(err.message);
+  }
+});
+
+// Dedicated load grades button
+loadGradesBtn.addEventListener("click", () => {
+  const slotID = document.getElementById("gradeSlotID").value.trim();
+  if (!slotID) {
+    alert("Please enter a slot ID.");
+    return;
+  }
+  loadGrades(slotID);
 });
 
 

@@ -448,9 +448,11 @@ app.post("/api/signups", (req, res) => {
   const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
   const section = sanitizeNumber(Number(req.body.section) || 1, 1, 99);
 
-  if (!memberID) return res.status(400).json({ error: "memberID required" });
+  if (sheetID === null) return res.status(400).json({ error: "Invalid sheetID" });
   if (slotID === null) return res.status(400).json({ error: "Invalid slotID" });
-  if (grade === null) return res.status(400).json({ error: "Grade must be 0-999" });
+  if (!memberID) return res.status(400).json({ error: "Invalid memberID" });
+  if (termCode === null) return res.status(400).json({ error: "Invalid termCode" });
+  if (section === null) return res.status(400).json({ error: "Invalid section" });
 
   if (!sheetID || !slotID || !memberID || !termCode)
     return res.status(400).json({ error: "Missing parameters" });
