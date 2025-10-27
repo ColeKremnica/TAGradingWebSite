@@ -1,11 +1,17 @@
+// ==========================
 // Basic XSS sanitization
+// ==========================
+// Prevents malicious code injection when displaying text
 function sanitize(str) {
   const temp = document.createElement("div");
   temp.textContent = str;
   return temp.innerHTML;
 }
 
-// Tab switching
+// ==========================
+// Tab Switching
+// ==========================
+// Switch between sections when nav buttons are clicked
 document.querySelectorAll("nav button").forEach(btn => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".tab").forEach(tab => tab.classList.remove("active"));
@@ -13,20 +19,18 @@ document.querySelectorAll("nav button").forEach(btn => {
   });
 });
 
-//=====Courses======
-// CREATE COURSE
+// ==========================
+// COURSES
+// ==========================
+
+// --- Create a Course ---
 document.getElementById("createCourseForm").addEventListener("submit", async (e) => {
   e.preventDefault();
 
   const formData = new FormData(e.target);
   const data = Object.fromEntries(formData.entries());
-
-  // Convert strings to numbers
   data.termCode = Number(data.termCode);
   data.section = Number(data.section) || 1;
-
-  // Debug log
-  console.log("Sending to /api/courses:", data);
 
   try {
     const res = await fetch("/api/courses", {
@@ -36,14 +40,12 @@ document.getElementById("createCourseForm").addEventListener("submit", async (e)
     });
 
     const result = await res.json();
-    console.log("Server response:", result);
-
     if (!res.ok) {
       alert(`Error ${res.status}: ${result.error}`);
     } else {
       alert("Course created successfully!");
-      e.target.reset();           
-      updateAllTermCodes(); 
+      e.target.reset();
+      updateAllTermCodes(); // Refresh dropdowns
     }
   } catch (err) {
     console.error("Fetch error:", err);
@@ -51,24 +53,21 @@ document.getElementById("createCourseForm").addEventListener("submit", async (e)
   }
 });
 
-// Load courses with Delete 
+// --- Load & Delete Courses ---
 document.getElementById("loadCourses").addEventListener("click", async () => {
   try {
     const res = await fetch("/api/courses");
     const courses = await res.json();
 
-    console.log("Courses fetched:", courses);
-
     const list = document.getElementById("courseList");
     list.innerHTML = "";
 
     if (!Array.isArray(courses) || courses.length === 0) {
-      const li = document.createElement("li");
-      li.textContent = "No courses found.";
-      list.appendChild(li);
+      list.innerHTML = "<li>No courses found.</li>";
       return;
     }
 
+    // Display all courses with delete buttons
     courses.forEach(course => {
       const li = document.createElement("li");
       li.innerHTML = `
@@ -78,55 +77,50 @@ document.getElementById("loadCourses").addEventListener("click", async () => {
       list.appendChild(li);
     });
 
-    // Add event listeners for delete buttons
+    // Handle delete clicks
     document.querySelectorAll(".delete-btn").forEach(button => {
       button.addEventListener("click", async e => {
         const termCode = e.target.dataset.term;
         const section = e.target.dataset.section;
-
-        if (!confirm(`Are you sure you want to delete course ${termCode}-${section}?`)) return;
+        if (!confirm(`Delete course ${termCode}-${section}?`)) return;
 
         try {
           const delRes = await fetch(`/api/courses?termCode=${termCode}&section=${section}`, {
             method: "DELETE"
           });
-
           const result = await delRes.json();
           alert(result.message || result.error);
-
-          // Reload the course list
-          document.getElementById("loadCourses").click();
+          document.getElementById("loadCourses").click(); // Reload list
         } catch (err) {
           console.error("Error deleting course:", err);
-          alert("Failed to delete course. Check console for details.");
         }
       });
     });
-
   } catch (err) {
     console.error("Error loading courses:", err);
-    alert("Failed to load courses. Check console for details.");
+    alert("Failed to load courses.");
   }
 });
 
-// === Add Members ===
+// ==========================
+// MEMBERS
+// ==========================
+
+// --- Add Members ---
 document.getElementById("addMembersForm").addEventListener("submit", async e => {
   e.preventDefault();
 
   const formData = new FormData(e.target);
   const form = Object.fromEntries(formData);
 
-  // Construct members array based on individual fields
-  form.members = [
-    {
-      memberID: form.memberID,
-      firstName: form.firstName,
-      lastName: form.lastName,
-      role: form.role
-    }
-  ];
+  // Wrap member info inside an array
+  form.members = [{
+    memberID: form.memberID,
+    firstName: form.firstName,
+    lastName: form.lastName,
+    role: form.role
+  }];
 
-  // Remove these from the top-level form since they are now inside members
   delete form.memberID;
   delete form.firstName;
   delete form.lastName;
@@ -141,15 +135,13 @@ document.getElementById("addMembersForm").addEventListener("submit", async e => 
   alert(JSON.stringify(await res.json(), null, 2));
 });
 
-// === Load Members ===
+// --- Load Members ---
 document.getElementById("loadMembersForm").addEventListener("submit", async (e) => {
   e.preventDefault();
 
   const formData = new FormData(e.target);
   const form = Object.fromEntries(formData.entries());
-
-  const termCode = form.termCode;
-  const section = form.section || 1;
+  const { termCode, section = 1 } = form;
 
   const res = await fetch(`/api/courses/members?termCode=${termCode}&section=${section}`);
   const members = await res.json();
@@ -162,7 +154,8 @@ document.getElementById("loadMembersForm").addEventListener("submit", async (e) 
     return;
   }
 
-  members.forEach((m) => {
+  // Display members
+  members.forEach(m => {
     const li = document.createElement("li");
     li.dataset.memberId = m.memberID;
     li.textContent = `${sanitize(m.memberID)}: ${sanitize(m.firstName)} ${sanitize(m.lastName)} (${sanitize(m.role)})`;
@@ -170,28 +163,17 @@ document.getElementById("loadMembersForm").addEventListener("submit", async (e) 
   });
 });
 
-// === delete members ===
+// --- Delete All Members ---
 document.getElementById("deleteAllMembers").addEventListener("click", async () => {
   const listItems = document.querySelectorAll("#memberList li");
-  if (listItems.length === 0) {
-    alert("No members to delete.");
-    return;
-  }
+  if (listItems.length === 0) return alert("No members to delete.");
+  if (!confirm("Delete ALL members in this list?")) return;
 
-  if (!confirm("Are you sure you want to delete ALL members in this list?")) return;
-
-  // Extract memberIDs from the displayed list
   const memberIDs = Array.from(listItems)
     .map(li => li.dataset.memberId)
-    .filter(id => id); // remove undefined
+    .filter(id => id);
 
-  if (memberIDs.length === 0) {
-    alert("No valid member IDs found.");
-    return;
-  }
-
-  // Get termCode and section from the Load Members form
-  const termCode = Number(document.querySelector("#loadMembersForm input[name='termCode']").value);
+  const termCode = Number(document.querySelector("#loadMembersForm select[name='termCode']").value);
   const section = Number(document.querySelector("#loadMembersForm input[name='section']").value) || 1;
 
   try {
@@ -204,10 +186,9 @@ document.getElementById("deleteAllMembers").addEventListener("click", async () =
     const result = await res.json();
     if (res.ok) {
       alert(`${result.deletedCount || 0} members deleted`);
-      // Reload members
       document.getElementById("loadMembersForm").dispatchEvent(new Event("submit"));
     } else {
-      alert(`Error deleting members: ${result.error}`);
+      alert(`Error: ${result.error}`);
     }
   } catch (err) {
     console.error(err);
@@ -215,13 +196,16 @@ document.getElementById("deleteAllMembers").addEventListener("click", async () =
   }
 });
 
-// ========== SIGNUP SHEETS ==========
+// ==========================
+// SIGNUP SHEETS
+// ==========================
+
+// --- Create Signup Sheet ---
 document.getElementById("createSheetForm").addEventListener("submit", async e => {
   e.preventDefault();
-
   const data = Object.fromEntries(new FormData(e.target));
 
-  // Convert date-time strings to Unix timestamps (seconds)
+  // Convert dates to Unix timestamps
   if (data.notBefore) data.notBefore = Math.floor(new Date(data.notBefore).getTime() / 1000);
   if (data.notAfter) data.notAfter = Math.floor(new Date(data.notAfter).getTime() / 1000);
 
@@ -231,7 +215,6 @@ document.getElementById("createSheetForm").addEventListener("submit", async e =>
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data)
     });
-
     const result = await res.json();
     alert(result.message || "Signup sheet created");
   } catch (err) {
@@ -240,18 +223,12 @@ document.getElementById("createSheetForm").addEventListener("submit", async e =>
   }
 });
 
+// --- Load & Delete Signup Sheets ---
 document.getElementById("loadSheets").addEventListener("click", async () => {
-  const termEl = document.getElementById("sheetsTerm");
-  const sectionEl = document.getElementById("sheetsSection");
+  const termCode = document.getElementById("sheetsTerm")?.value;
+  const section = document.getElementById("sheetsSection")?.value || 1;
 
-  // Use nullish coalescing/defaults
-  const termCode = termEl?.value;
-  const section = sectionEl?.value || 1;
-
-  if (!termCode) {
-    alert("Please select a term code.");
-    return;
-  }
+  if (!termCode) return alert("Please select a term code.");
 
   try {
     const res = await fetch(`/api/signup-sheets?termCode=${termCode}&section=${section}`);
@@ -262,14 +239,10 @@ document.getElementById("loadSheets").addEventListener("click", async () => {
 
     sheets.forEach(s => {
       const li = document.createElement("li");
-
-      const notBeforeStr = new Date(s.notBefore * 1000).toLocaleString();
-      const notAfterStr = new Date(s.notAfter * 1000).toLocaleString();
-
       li.innerHTML = `
         ID ${s.sheetID}: ${sanitize(s.assignmentName)}
-        | Not Before: ${notBeforeStr}
-        | Not After: ${notAfterStr}
+        | Not Before: ${new Date(s.notBefore * 1000).toLocaleString()}
+        | Not After: ${new Date(s.notAfter * 1000).toLocaleString()}
         <button data-id="${s.sheetID}">Delete</button>
       `;
       list.appendChild(li);
@@ -280,20 +253,17 @@ document.getElementById("loadSheets").addEventListener("click", async () => {
   }
 });
 
+// --- Delete Sheet Handler ---
 document.getElementById("sheetList").addEventListener("click", async (e) => {
   if (e.target.tagName === "BUTTON" && e.target.dataset.id) {
     const sheetID = e.target.dataset.id;
-
     try {
       const res = await fetch(`/api/signup-sheets/${sheetID}`, { method: "DELETE" });
       const data = await res.json();
-
       if (res.ok) {
         alert(`Sheet ${sheetID} deleted`);
-        e.target.parentElement.remove(); // remove the <li> from DOM
-      } else {
-        alert(`Error: ${data.error}`);
-      }
+        e.target.parentElement.remove();
+      } else alert(`Error: ${data.error}`);
     } catch (err) {
       console.error(err);
       alert("Failed to delete sheet");
@@ -301,19 +271,15 @@ document.getElementById("sheetList").addEventListener("click", async (e) => {
   }
 });
 
-
-
 // ==========================
-// Add Slots Form
+// SLOTS
 // ==========================
+
+// --- Add Slots ---
 document.getElementById("addSlotsForm").addEventListener("submit", async e => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target));
-
-  // Convert start from datetime-local string to Unix timestamp (seconds)
   data.start = Math.floor(new Date(data.start).getTime() / 1000);
-
-  // Convert numeric fields to numbers
   data.sheetID = Number(data.sheetID);
   data.slotDuration = Number(data.slotDuration);
   data.numSlots = Number(data.numSlots);
@@ -325,7 +291,6 @@ document.getElementById("addSlotsForm").addEventListener("submit", async e => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data)
     });
-
     const result = await res.json();
     alert(result.message || "Slots added");
   } catch (err) {
@@ -334,15 +299,11 @@ document.getElementById("addSlotsForm").addEventListener("submit", async e => {
   }
 });
 
-// --- Load Slots for a Given Sheet ---
+// --- Load Slots for a Sheet ---
 document.getElementById("loadSlotsForSheet").addEventListener("click", async () => {
   const sheetID = Number(document.getElementById("signupSheetID").value);
   const select = document.getElementById("slotSelect");
-
-  if (!sheetID) {
-    alert("Please enter a valid Sheet ID first.");
-    return;
-  }
+  if (!sheetID) return alert("Please enter a valid Sheet ID first.");
 
   select.innerHTML = '<option value="">Loading...</option>';
 
@@ -352,22 +313,20 @@ document.getElementById("loadSlotsForSheet").addEventListener("click", async () 
     const slots = await res.json();
 
     select.innerHTML = "";
-
     if (slots.length === 0) {
-      select.innerHTML = '<option value="">No slots found for this sheet</option>';
+      select.innerHTML = '<option value="">No slots found</option>';
       return;
     }
 
     slots.forEach(slot => {
-      const start = new Date(slot.startTime * 1000).toLocaleString();
       const option = document.createElement("option");
       option.value = slot.slotID;
-      option.textContent = `Slot ${slot.slotID} - ${start} (${slot.maxMembers} max)`;
+      option.textContent = `Slot ${slot.slotID} - ${new Date(slot.startTime * 1000).toLocaleString()} (${slot.maxMembers} max)`;
       select.appendChild(option);
     });
   } catch (err) {
     console.error("Failed to load slots:", err);
-    alert("Error loading slots for this sheet");
+    alert("Error loading slots");
   }
 });
 
@@ -375,10 +334,9 @@ document.getElementById("loadSlotsForSheet").addEventListener("click", async () 
 // SIGNUPS
 // ==========================
 
-// === Add Signup ===
+// --- Add Signup ---
 document.getElementById("addSignupForm").addEventListener("submit", async e => {
   e.preventDefault();
-
   const data = Object.fromEntries(new FormData(e.target));
   data.termCode = Number(data.termCode);
   data.section = Number(data.section);
@@ -391,20 +349,28 @@ document.getElementById("addSignupForm").addEventListener("submit", async e => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data)
     });
-
     const result = await res.json();
+
+    // Handle custom error messages
+    if (!res.ok) {
+      if (result.error?.includes("Member not found")) alert("Member not found in this course.");
+      else if (result.error?.includes("Slot is full")) alert("This slot is already full.");
+      else if (result.error?.includes("already signed up")) alert("This member is already signed up.");
+      else alert(`Signup failed: ${result.error}`);
+      return;
+    }
+
     alert(result.message || "Signup successful!");
+    e.target.reset();
   } catch (err) {
     console.error("Failed to add signup:", err);
-    alert("Failed to add signup");
+    alert("Network or server error while adding signup.");
   }
 });
 
-
-// === Load Signups ===
+// --- Load Signups ---
 document.getElementById("loadSignupsForm").addEventListener("submit", async e => {
   e.preventDefault();
-
   const sheetID = Number(e.target.sheetID.value);
   const list = document.getElementById("signupList");
   list.innerHTML = "";
@@ -415,7 +381,7 @@ document.getElementById("loadSignupsForm").addEventListener("submit", async e =>
     const signups = await res.json();
 
     if (signups.length === 0) {
-      list.innerHTML = "<li>No signups found for this sheet.</li>";
+      list.innerHTML = "<li>No signups found.</li>";
       return;
     }
 
@@ -430,45 +396,35 @@ document.getElementById("loadSignupsForm").addEventListener("submit", async e =>
   }
 });
 
+// ==========================
+// GRADES
+// ==========================
 
-
-
-
-// ==================== GRADES ====================
-const gradeForm = document.getElementById("gradeForm");
-const loadGradesBtn = document.getElementById("loadGrades");
-
+// --- Helper: Load Grades for a Slot ---
 async function loadGrades(slotID) {
   if (!slotID) return;
-
   try {
     const res = await fetch(`/api/grades/slot/${slotID}`);
-    if (!res.ok) throw new Error(`Server returned ${res.status}`);
     const data = await res.json();
-
     const list = document.getElementById("gradeList");
     list.innerHTML = "";
 
     (data.members || []).forEach(m => {
-      const comments = m.comment
-        ? `<br><strong>Comments:</strong><br>${sanitize(m.comment).replace(/\n/g, "<br>")}`
-        : "";
+      const comments = m.comment ? `<br><strong>Comments:</strong><br>${sanitize(m.comment).replace(/\n/g, "<br>")}` : "";
       const li = document.createElement("li");
       li.innerHTML = `
-        <strong>${sanitize(m.memberID)}</strong> - 
-        ${sanitize(m.firstName)} ${sanitize(m.lastName)}
-        : Grade ${m.grade ?? "N/A"}
+        <strong>${sanitize(m.memberID)}</strong> - ${sanitize(m.firstName)} ${sanitize(m.lastName)} : Grade ${m.grade ?? "N/A"}
         ${comments}
       `;
       list.appendChild(li);
     });
   } catch (err) {
     console.error("Failed to load grades:", err);
-    alert("Failed to load grades. Check console for details.");
   }
 }
 
-// Form submit handler
+// --- Submit Grade ---
+const gradeForm = document.getElementById("gradeForm");
 gradeForm.addEventListener("submit", async e => {
   e.preventDefault();
 
@@ -477,20 +433,11 @@ gradeForm.addEventListener("submit", async e => {
   const grade = e.target.grade.value.trim();
   const comment = e.target.comment.value.trim();
 
-  // Validation
-  if (!memberID || memberID.length !== 8) {
-    alert("Member ID must be exactly 8 characters.");
-    return;
-  }
-  if (!slotID) {
-    alert("Slot ID is required.");
-    return;
-  }
+  // Validation checks
+  if (!memberID || memberID.length !== 8) return alert("Member ID must be 8 characters.");
+  if (!slotID) return alert("Slot ID is required.");
   const gradeNum = Number(grade);
-  if (isNaN(gradeNum) || gradeNum < 0 || gradeNum > 999) {
-    alert("Grade must be a number between 0 and 999.");
-    return;
-  }
+  if (isNaN(gradeNum) || gradeNum < 0 || gradeNum > 999) return alert("Grade must be 0–999.");
 
   try {
     const res = await fetch("/api/grades", {
@@ -503,27 +450,25 @@ gradeForm.addEventListener("submit", async e => {
 
     alert(data.message);
     gradeForm.reset();
-    loadGrades(slotID); // Update the grade list after submission
+    loadGrades(slotID); // Refresh list
   } catch (err) {
     console.error("Failed to submit grade:", err);
     alert(err.message);
   }
 });
 
-// Dedicated load grades button
-loadGradesBtn.addEventListener("click", () => {
+// --- Manual Load Grades Button ---
+document.getElementById("loadGrades").addEventListener("click", () => {
   const slotID = document.getElementById("gradeSlotID").value.trim();
-  if (!slotID) {
-    alert("Please enter a slot ID.");
-    return;
-  }
+  if (!slotID) return alert("Please enter a slot ID.");
   loadGrades(slotID);
 });
 
+// ==========================
+// TERM CODE UTILITIES
+// ==========================
 
-// ===== Utility to populate term and section dropdowns =====
-
-// Load all distinct term codes from database
+// --- Populate dropdowns with unique term codes ---
 async function populateTermCodes(selectElementId) {
   try {
     const res = await fetch("/api/courses");
@@ -532,7 +477,6 @@ async function populateTermCodes(selectElementId) {
 
     const select = document.getElementById(selectElementId);
     select.innerHTML = '<option value="">Select Term</option>';
-
     termCodes.forEach(tc => {
       const opt = document.createElement("option");
       opt.value = tc;
@@ -544,22 +488,16 @@ async function populateTermCodes(selectElementId) {
   }
 }
 
-
-// update drop downs
+// --- Update all dropdowns when needed ---
 async function updateAllTermCodes() {
   await populateTermCodes("membersTerm");
   await populateTermCodes("loadMembersTerm");
   await populateTermCodes("sheetsTerm");
   await populateTermCodes("slotsTerm");
+  await populateTermCodes("signupTerm");
 }
 
-
-
+// --- Initialize on page load ---
 document.addEventListener("DOMContentLoaded", async () => {
-  await populateTermCodes("membersTerm");
-  await populateTermCodes("loadMembersTerm");
-  await populateTermCodes("sheetsTerm");
-  await populateTermCodes("signupTerm");
+  await updateAllTermCodes();
 });
-
-
