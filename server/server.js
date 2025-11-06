@@ -9,7 +9,7 @@ import rateLimit from "express-rate-limit";
 
 const app = express();
 //const preferredPort = 80;
-const PORT = 80;
+const PORT = 8080;
 
 // ==========================
 // Security Middleware
