@@ -41,62 +41,109 @@ db.pragma("foreign_keys = ON"); // enforce FK constraints
 // Table Creation
 // ==========================
 db.exec(`
+-- ==========================
+-- USERS (accounts for login)
+-- ==========================
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL,
+  firstName TEXT NOT NULL,
+  lastName TEXT NOT NULL,
+  passwordHash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin', 'ta', 'student')),
+  mustChangePassword INTEGER DEFAULT 1,
+  createdAt TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+-- =========================================
+-- COURSES (term + code + section)
+-- =========================================
 CREATE TABLE IF NOT EXISTS courses (
-  termCode INTEGER,
-  courseName TEXT,
-  section INTEGER DEFAULT 1,
-  PRIMARY KEY (termCode, section)
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  termCode TEXT NOT NULL,
+  courseName TEXT NOT NULL,
+  section TEXT NOT NULL,
+  UNIQUE(termCode, section)
 );
 
-CREATE TABLE IF NOT EXISTS members (
-  memberID TEXT,
-  firstName TEXT,
-  lastName TEXT,
-  role TEXT,
-  termCode INTEGER,
-  section INTEGER DEFAULT 1,
-  PRIMARY KEY (memberID, termCode, section),
-  FOREIGN KEY (termCode, section) REFERENCES courses(termCode, section) ON DELETE CASCADE
+-- =========================================
+-- COURSE MEMBERS (users enrolled in course)
+-- =========================================
+CREATE TABLE IF NOT EXISTS course_members (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  courseId INTEGER NOT NULL,
+  userId INTEGER NOT NULL,
+  FOREIGN KEY (courseId) REFERENCES courses(id) ON DELETE CASCADE,
+  FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE,
+  UNIQUE(courseId, userId)
 );
 
+-- =========================================
+-- SIGNUP SHEETS (one per course + assignment)
+-- =========================================
 CREATE TABLE IF NOT EXISTS signup_sheets (
-  sheetID INTEGER PRIMARY KEY AUTOINCREMENT,
-  termCode INTEGER,
-  section INTEGER DEFAULT 1,
-  assignmentName TEXT,
-  notBefore INTEGER,
-  notAfter INTEGER,
-  FOREIGN KEY (termCode, section) REFERENCES courses(termCode, section) ON DELETE CASCADE
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  courseId INTEGER NOT NULL,
+  assignmentName TEXT NOT NULL,
+  notBefore TEXT,
+  notAfter TEXT,
+  FOREIGN KEY (courseId) REFERENCES courses(id) ON DELETE CASCADE,
+  UNIQUE(courseId, assignmentName)
 );
 
+-- =========================================
+-- SLOTS (within a signup sheet)
+-- =========================================
 CREATE TABLE IF NOT EXISTS slots (
-  slotID INTEGER PRIMARY KEY AUTOINCREMENT,
-  sheetID INTEGER,
-  startTime INTEGER,
-  slotDuration INTEGER,
-  maxMembers INTEGER,
-  FOREIGN KEY (sheetID) REFERENCES signup_sheets(sheetID) ON DELETE CASCADE
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sheetId INTEGER NOT NULL,
+  startTime TEXT NOT NULL,
+  endTime TEXT NOT NULL,
+  maxMembers INTEGER NOT NULL,
+  FOREIGN KEY (sheetId) REFERENCES signup_sheets(id) ON DELETE CASCADE
 );
 
+-- =========================================
+-- SIGNUPS (student signs up for a slot)
+-- =========================================
 CREATE TABLE IF NOT EXISTS signups (
-  sheetID INTEGER,
-  slotID INTEGER,
-  memberID TEXT,
-  termCode INTEGER,
-  section INTEGER DEFAULT 1,
-  PRIMARY KEY (slotID, memberID),
-  FOREIGN KEY (slotID) REFERENCES slots(slotID) ON DELETE CASCADE,
-  FOREIGN KEY (sheetID) REFERENCES signup_sheets(sheetID) ON DELETE CASCADE,
-  FOREIGN KEY (memberID, termCode, section) REFERENCES members(memberID, termCode, section) ON DELETE CASCADE
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slotId INTEGER NOT NULL,
+  userId INTEGER NOT NULL,
+  signupTime TEXT DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (slotId) REFERENCES slots(id) ON DELETE CASCADE,
+  FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE,
+  UNIQUE(slotId, userId)
 );
 
+-- =========================================
+-- GRADES (one per signup)
+-- =========================================
 CREATE TABLE IF NOT EXISTS grades (
-  slotID INTEGER,
-  memberID TEXT,
-  grade INTEGER CHECK(grade BETWEEN 0 AND 999),
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  signupId INTEGER NOT NULL,
+  mark REAL,
+  bonus REAL,
+  penalty REAL,
   comment TEXT,
-  PRIMARY KEY (slotID, memberID),
-  FOREIGN KEY (slotID, memberID) REFERENCES signups(slotID, memberID) ON DELETE CASCADE
+  gradedBy INTEGER,
+  gradedAt TEXT DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (signupId) REFERENCES signups(id) ON DELETE CASCADE,
+  FOREIGN KEY (gradedBy) REFERENCES users(id) ON DELETE SET NULL
+);
+
+-- =========================================
+-- AUDIT LOG (changes to a grade)
+-- =========================================
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  signupId INTEGER NOT NULL,
+  userId INTEGER NOT NULL,
+  timestamp TEXT DEFAULT CURRENT_TIMESTAMP,
+  description TEXT,
+  type TEXT NOT NULL,
+  FOREIGN KEY (signupId) REFERENCES signups(id) ON DELETE CASCADE,
+  FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE
 );
 `);
 
