@@ -6,9 +6,16 @@ import path from "path";
 import { fileURLToPath } from "url";
 import Database from "better-sqlite3";
 import rateLimit from "express-rate-limit";
+import cors from "cors";
+import bcrypt from "bcrypt";
+
+
 
 const app = express();
-//const preferredPort = 80;
+app.use(cors());
+app.use(express.json());
+
+//const preferredPort = 8080;
 const PORT = 8080;
 
 // ==========================
@@ -32,6 +39,7 @@ app.use(limiter);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const dbPath = path.resolve(__dirname, "./data/courses.db");
+const JWT_SECRET = "ScooshWoosh"
 
 // Initialize SQLite connection
 const db = new Database(dbPath);
@@ -171,6 +179,290 @@ function sanitizeArray(arr, maxLen) {
   if (arr.length > maxLen) arr = arr.slice(0, maxLen);
   return arr;
 }
+
+// =====================================================
+// JWT AUTH MIDDLEWARE
+// =====================================================
+function authenticateJWT(req, res, next) {
+  const token = req.headers.authorization?.split(" ")[1];
+  if (!token) return res.status(401).json({ error: "Missing token" });
+
+  jwt.verify(token, "SECRET_KEY", (err, user) => {
+    if (err) return res.status(403).json({ error: "Invalid token" });
+    req.user = user;
+    next();
+  });
+}
+
+function requireRole(role) {
+  return (req, res, next) => {
+    if (req.user.role !== role)
+      return res.status(403).json({ error: "Forbidden" });
+    next();
+  };
+}
+
+// =====================================================
+// HELPER: SIMPLE CSV PARSER
+// =====================================================
+function parseCSV(text) {
+  return text
+    .trim()
+    .split("\n")
+    .map(line => line.split(",").map(x => x.trim()));
+}
+
+
+// =====================================================
+// PUBLIC ENDPOINTS (/api/open/*)
+// =====================================================
+
+// Search courses
+app.get("/api/open/courses", (req, res) => {
+  res.json({ message: "TODO: search courses" });
+});
+
+// List signup sheets for a course
+app.get("/api/open/sheets/:courseId", (req, res) => {
+  res.json({ message: "TODO: list sheets" });
+});
+
+// List slots for a sheet
+app.get("/api/open/sheets/:sheetId/slots", (req, res) => {
+  res.json({ message: "TODO: list slots" });
+});
+
+// =====================================================
+// AUTH ENDPOINTS (/api/auth/*)
+// =====================================================
+
+// Login
+app.post("/api/auth/login", (req, res) => {
+
+  const username = sanitizeString(req.body.username, 25);
+  const password = sanitizeString(req.body.password, 30);
+
+
+  if (!username || !password)
+    return res.status(400).json({ error: "Missing username or password" });
+
+  // Fetch user from DB
+  const stmt = db.prepare(`
+    SELECT userID, username, firstName, lastName, passwordHash, role, mustChangePassword
+    FROM users
+    WHERE username = ?
+  `);
+
+  const user = stmt.get(username);
+
+  if (!user)
+    return res.status(401).json({ error: "Invalid username or password" });
+
+  // Compare password
+  const validPassword = bcrypt.compareSync(password, user.passwordHash);
+
+  if (!validPassword)
+    return res.status(401).json({ error: "Invalid username or password" });
+
+  // If first login → must change password
+  if (user.mustChangePassword === 1) {
+    return res.json({
+      mustChangePassword: true,
+      userID: user.userID,
+      message: "Password change required",
+    });
+  }
+
+  // Generate JWT
+  const token = jwt.sign(
+    {
+      userID: user.userID,
+      username: user.username,
+      role: user.role,
+    },
+    JWT_SECRET,
+    { expiresIn: "24h" }
+  );
+
+  return res.json({
+    token,
+    role: user.role,
+    firstName: user.firstName,
+    lastName: user.lastName,
+  });
+});
+
+// Change password
+app.post("/api/auth/change-password", (req, res) => {
+  
+    const username = sanitizeString(req.body.username, 25);
+    const oldPassword = sanitizeString(req.body.password, 30);
+    const newPassword = sanitizeString(req.body.password, 30);
+
+  if (!username || !oldPassword || !newPassword)
+    return res.status(400).json({ error: "Missing fields" });
+
+  const user = db
+    .prepare("SELECT * FROM users WHERE username = ?")
+    .get(username);
+
+  if (!user)
+    return res.status(404).json({ error: "User not found" });
+
+  const valid = bcrypt.compareSync(oldPassword, user.passwordHash);
+
+  if (!valid)
+    return res.status(401).json({ error: "Old password incorrect" });
+
+  const newHash = bcrypt.hashSync(newPassword, 10);
+
+  db.prepare(`
+    UPDATE users
+    SET passwordHash = ?, mustChangePassword = 0
+    WHERE username = ?
+  `).run(newHash, username);
+
+  return res.json({ message: "Password updated successfully" });
+});
+
+// First login password reset
+app.post("/api/auth/first-login", (req, res) => {
+
+    const userID = sanitizeNumber(Number(req.body.userID));
+    const newPassword = sanitizeString(req.body.password, 30);
+
+  if (!userID || !newPassword)
+    return res.status(400).json({ error: "Missing fields" });
+
+  const hashed = bcrypt.hashSync(newPassword, 10);
+
+  db.prepare(`
+    UPDATE users
+    SET passwordHash = ?, mustChangePassword = 0
+    WHERE userID = ?
+  `).run(hashed, userID);
+
+  return res.json({ message: "Password set. You may now log in." });
+});
+
+// =====================================================
+// SECURE ENDPOINTS (ALL REQUIRE LOGIN)
+// =====================================================
+app.use("/api/secure", authenticateJWT);
+
+// --------------------
+// COURSE ENDPOINTS
+// --------------------
+app.post("/api/secure/courses", (req, res) => {
+  res.json({ message: "TODO: create course" });
+});
+
+app.put("/api/secure/courses/:courseId", (req, res) => {
+  res.json({ message: "TODO: edit course" });
+});
+
+app.delete("/api/secure/courses/:courseId", (req, res) => {
+  res.json({ message: "TODO: delete course" });
+});
+
+// --------------------
+// MEMBERS ENDPOINTS
+// --------------------
+app.post("/api/secure/members/:courseId", (req, res) => {
+  res.json({ message: "TODO: add member" });
+});
+
+app.post("/api/secure/members/:courseId/upload", (req, res) => {
+  res.json({ message: "TODO: upload CSV" });
+});
+
+app.delete("/api/secure/members/:courseId/:memberId", (req, res) => {
+  res.json({ message: "TODO: delete member" });
+});
+
+// --------------------
+// SIGNUP SHEETS
+// --------------------
+app.post("/api/secure/sheets/:courseId", (req, res) => {
+  res.json({ message: "TODO: create sheet" });
+});
+
+app.delete("/api/secure/sheets/:sheetId", (req, res) => {
+  res.json({ message: "TODO: delete sheet" });
+});
+
+// --------------------
+// SLOTS
+// --------------------
+app.post("/api/secure/slots/:sheetId", (req, res) => {
+  res.json({ message: "TODO: add slot" });
+});
+
+app.put("/api/secure/slots/:slotId", (req, res) => {
+  res.json({ message: "TODO: modify slot" });
+});
+
+app.delete("/api/secure/slots/:slotId", (req, res) => {
+  res.json({ message: "TODO: delete slot" });
+});
+
+// --------------------
+// STUDENT SIGNUPS
+// --------------------
+app.get("/api/secure/signups/mine", (req, res) => {
+  res.json({ message: "TODO: my signups" });
+});
+
+app.get("/api/secure/signups/available", (req, res) => {
+  res.json({ message: "TODO: available slots" });
+});
+
+app.post("/api/secure/signups/:slotId", (req, res) => {
+  res.json({ message: "TODO: signup" });
+});
+
+app.delete("/api/secure/signups/:slotId", (req, res) => {
+  res.json({ message: "TODO: leave signup" });
+});
+
+// --------------------
+// GRADING
+// --------------------
+app.get("/api/secure/grades/:sheetId/current", (req, res) => {
+  res.json({ message: "TODO: current slot" });
+});
+
+app.get("/api/secure/grades/:sheetId/slot/:slotNumber", (req, res) => {
+  res.json({ message: "TODO: navigate grading slots" });
+});
+
+app.post("/api/secure/grades/:signupId", (req, res) => {
+  res.json({ message: "TODO: modify grade" });
+});
+
+app.get("/api/secure/grades/:signupId/audit", (req, res) => {
+  res.json({ message: "TODO: audit log" });
+});
+
+// =====================================================
+// ADMIN ENDPOINTS
+// =====================================================
+app.use("/api/admin", authenticateJWT, requireRole("admin"));
+
+app.post("/api/admin/promote/:userId", (req, res) => {
+  res.json({ message: "TODO: promote TA" });
+});
+
+app.delete("/api/admin/promote/:userId", (req, res) => {
+  res.json({ message: "TODO: demote TA" });
+});
+
+app.post("/api/admin/reset-password/:userId", (req, res) => {
+  res.json({ message: "TODO: reset password" });
+});
+
+
+/*
 
 // ==========================
 // === COURSES ENDPOINTS ===
@@ -442,6 +734,9 @@ app.post("/api/grades", (req, res) => {
     res.status(201).json({ message: "Grade created" });
   }
 });
+*/
+
+
 
 // ==========================
 // Serve Frontend + Start Server
