@@ -1,72 +1,64 @@
-// ==========================
-// Imports & App Setup
-// ==========================
+// server.js - Updated for NEW schema (global TA)
 import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import Database from "better-sqlite3";
 import rateLimit from "express-rate-limit";
 import cors from "cors";
-import bcrypt from "bcrypt";
+import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import cookieParser from "cookie-parser";
 
 
-
-const app = express();
-app.use(cors());
-app.use(express.json());
-
-//const preferredPort = 8080;
-const PORT = 8080;
-
-// ==========================
-// Security Middleware
-// ==========================
-
-// Limit JSON request body size to prevent abuse
-app.use(express.json({ limit: "10kb" }));
-
-// Basic rate limiting — 60 requests per minute per IP
-const limiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 60,
-  message: "Too many requests, please try again later",
-});
-app.use(limiter);
-
-// ==========================
-// File & Database Setup
-// ==========================
+// --------------------
+// Config
+// --------------------
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const dbPath = path.resolve(__dirname, "./data/courses.db");
-const JWT_SECRET = "ScooshWoosh"
+const JWT_SECRET = process.env.JWT_SECRET || "ScooshWoosh"; // change in prod
+const PORT = process.env.PORT || 8080;
 
-// Initialize SQLite connection
+// --------------------
+// App
+// --------------------
+const app = express();
+app.use(
+  cors({
+    origin: "http://localhost:5173", // Vite frontend
+    credentials: true,               // allow cookies
+  })
+);
+app.use(express.json({ limit: "10kb" })); // body limit
+app.use(cookieParser());
+
+// simple rate limiter
+app.use(
+  rateLimit({
+    windowMs: 60 * 1000,
+    max: 200,
+    message: "Too many requests, try again later",
+  })
+);
+
+// --------------------
+// DB init
+// --------------------
 const db = new Database(dbPath);
-db.pragma("foreign_keys = ON"); // enforce FK constraints
+db.pragma("foreign_keys = ON");
 
-// ==========================
-// Table Creation
-// ==========================
 db.exec(`
--- ==========================
--- USERS (accounts for login)
--- ==========================
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT UNIQUE NOT NULL,
   firstName TEXT NOT NULL,
   lastName TEXT NOT NULL,
   passwordHash TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('admin', 'ta', 'student')),
+  role TEXT NOT NULL CHECK(role IN ('admin','ta','student')),
   mustChangePassword INTEGER DEFAULT 1,
   createdAt TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
--- =========================================
--- COURSES (term + code + section)
--- =========================================
 CREATE TABLE IF NOT EXISTS courses (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   termCode TEXT NOT NULL,
@@ -75,59 +67,45 @@ CREATE TABLE IF NOT EXISTS courses (
   UNIQUE(termCode, section)
 );
 
--- =========================================
--- COURSE MEMBERS (users enrolled in course)
--- =========================================
 CREATE TABLE IF NOT EXISTS course_members (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   courseId INTEGER NOT NULL,
   userId INTEGER NOT NULL,
-  FOREIGN KEY (courseId) REFERENCES courses(id) ON DELETE CASCADE,
-  FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'student',
+  FOREIGN KEY(courseId) REFERENCES courses(id) ON DELETE CASCADE,
+  FOREIGN KEY(userId) REFERENCES users(id) ON DELETE CASCADE,
   UNIQUE(courseId, userId)
 );
 
--- =========================================
--- SIGNUP SHEETS (one per course + assignment)
--- =========================================
 CREATE TABLE IF NOT EXISTS signup_sheets (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   courseId INTEGER NOT NULL,
   assignmentName TEXT NOT NULL,
   notBefore TEXT,
   notAfter TEXT,
-  FOREIGN KEY (courseId) REFERENCES courses(id) ON DELETE CASCADE,
+  FOREIGN KEY(courseId) REFERENCES courses(id) ON DELETE CASCADE,
   UNIQUE(courseId, assignmentName)
 );
 
--- =========================================
--- SLOTS (within a signup sheet)
--- =========================================
 CREATE TABLE IF NOT EXISTS slots (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   sheetId INTEGER NOT NULL,
   startTime TEXT NOT NULL,
   endTime TEXT NOT NULL,
   maxMembers INTEGER NOT NULL,
-  FOREIGN KEY (sheetId) REFERENCES signup_sheets(id) ON DELETE CASCADE
+  FOREIGN KEY(sheetId) REFERENCES signup_sheets(id) ON DELETE CASCADE
 );
 
--- =========================================
--- SIGNUPS (student signs up for a slot)
--- =========================================
 CREATE TABLE IF NOT EXISTS signups (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   slotId INTEGER NOT NULL,
   userId INTEGER NOT NULL,
   signupTime TEXT DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (slotId) REFERENCES slots(id) ON DELETE CASCADE,
-  FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY(slotId) REFERENCES slots(id) ON DELETE CASCADE,
+  FOREIGN KEY(userId) REFERENCES users(id) ON DELETE CASCADE,
   UNIQUE(slotId, userId)
 );
 
--- =========================================
--- GRADES (one per signup)
--- =========================================
 CREATE TABLE IF NOT EXISTS grades (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   signupId INTEGER NOT NULL,
@@ -137,674 +115,475 @@ CREATE TABLE IF NOT EXISTS grades (
   comment TEXT,
   gradedBy INTEGER,
   gradedAt TEXT DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (signupId) REFERENCES signups(id) ON DELETE CASCADE,
-  FOREIGN KEY (gradedBy) REFERENCES users(id) ON DELETE SET NULL
+  FOREIGN KEY(signupId) REFERENCES signups(id) ON DELETE CASCADE,
+  FOREIGN KEY(gradedBy) REFERENCES users(id) ON DELETE SET NULL
 );
 
--- =========================================
--- AUDIT LOG (changes to a grade)
--- =========================================
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  signupId INTEGER NOT NULL,
-  userId INTEGER NOT NULL,
+  signupId INTEGER,
+  userId INTEGER,
   timestamp TEXT DEFAULT CURRENT_TIMESTAMP,
   description TEXT,
   type TEXT NOT NULL,
-  FOREIGN KEY (signupId) REFERENCES signups(id) ON DELETE CASCADE,
-  FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE
+  FOREIGN KEY(signupId) REFERENCES signups(id) ON DELETE CASCADE,
+  FOREIGN KEY(userId) REFERENCES users(id) ON DELETE CASCADE
 );
 `);
 
-// ==========================
-// Helper Sanitization Functions
-// ==========================
+// --------------------
+// Create default admin (if none)
+// --------------------
+(() => {
+  const adminUsername = "admin";
+  const adminPassword = "admin123";
 
-function sanitizeString(str, maxLen = 255) {
+  const existing = db
+    .prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
+    .get();
+
+  if (!existing) {
+    const hash = bcrypt.hashSync(adminPassword, 10);
+    db.prepare(
+      `INSERT INTO users (username, firstName, lastName, passwordHash, role, mustChangePassword)
+       VALUES (?, ?, ?, ?, 'admin', 0)`
+    ).run(adminUsername, "Admin", "User", hash);
+
+    console.log("✔ Default admin created → username: admin, password: admin123");
+  }
+})();
+
+// --------------------
+// Helpers: sanitization
+// --------------------
+function sanitizeString(str, maxLen = 200) {
   if (typeof str !== "string") return "";
-  return str.replace(/<[^>]*>?/gm, "").substring(0, maxLen);
+  return str.replace(/<[^>]*>?/gm, "").substring(0, maxLen).trim();
+}
+function sanitizeNumber(n, min, max) {
+  if (n === null || n === undefined) return null;
+  const v = Number(n);
+  if (!Number.isFinite(v) || Number.isNaN(v)) return null;
+  if (min !== undefined && v < min) return null;
+  if (max !== undefined && v > max) return null;
+  return Math.trunc(v);
 }
 
-function sanitizeNumber(num, min, max) {
-  if (!Number.isFinite(num)) return null;
-  num = Math.floor(num);
-  if (min !== undefined && num < min) return null;
-  if (max !== undefined && num > max) return null;
-  return num;
-}
-
-function sanitizeArray(arr, maxLen) {
-  if (!Array.isArray(arr)) return [];
-  if (arr.length > maxLen) arr = arr.slice(0, maxLen);
-  return arr;
-}
-
-// =====================================================
-// JWT AUTH MIDDLEWARE
-// =====================================================
-
+// --------------------
+// JWT middleware
+// --------------------
 function authenticateJWT(req, res, next) {
-  const token = req.headers.authorization?.split(" ")[1];
-  if (!token) return res.status(401).json({ error: "Missing token" });
+  const token = req.cookies.authToken;
+
+  if (!token)
+    return res.status(401).json({ error: "Missing auth cookie" });
 
   jwt.verify(token, JWT_SECRET, (err, decoded) => {
-    if (err) return res.status(403).json({ error: "Invalid token" });
-    req.user = decoded; // {id, username, role}
+    if (err)
+      return res.status(403).json({ error: "Invalid token" });
+
+    req.user = decoded; // contains { id, username, role }
     next();
   });
 }
 
-// Restrict to a specific role
 function requireRole(role) {
   return (req, res, next) => {
-    if (req.user.role !== role)
-      return res.status(403).json({ error: "Forbidden" });
+    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
+    if (req.user.role !== role) return res.status(403).json({ error: "Forbidden" });
     next();
   };
 }
 
-// Dedicated admin middleware
-function requireAdmin(req, res, next) {
-  if (req.user.role !== "admin")
-    return res.status(403).json({ error: "Admin only" });
+function requireAdminOrTA(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: "Not authenticated" });
+  if (req.user.role !== "admin" && req.user.role !== "ta") {
+    return res.status(403).json({ error: "Forbidden" });
+  }
   next();
 }
 
-// =====================================================
-// CSV Parser
-// =====================================================
-function parseCSV(text) {
-  return text
-    .trim()
-    .split("\n")
-    .map(line => line.split(",").map(x => x.trim()));
-}
+// --------------------
+// PUBLIC (open) endpoints
+// --------------------
 
-// =====================================================
-// PUBLIC ENDPOINTS (/api/open/*)
-// =====================================================
-
-// Search courses
+// Search courses (optional filters)
 app.get("/api/open/courses", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
-  const section = sanitizeNumber(Number(req.query.section), 1, 99);
-  const name = sanitizeString(req.query.name, 100);
+  const termCode = sanitizeString(req.query.termCode || "", 20);
+  const section = sanitizeString(req.query.section || "", 20);
 
-  if (termCode === null) 
-    return res.status(400).json({ error: "termCode must be a number 1–9999" });
-
-  if (section === null) 
-    return res.status(400).json({ error: "section must be a number 1–99" });
-
-  let sql = `
-    SELECT id, termCode, courseName, section
-    FROM courses
-    WHERE 1 = 1
-  `;
-  const params = [];
-
-  if (termCode) {
-    sql += " AND termCode = ?";
-    params.push(termCode);
+  if (termCode && section) {
+    const rows = db.prepare("SELECT * FROM courses WHERE termCode = ? AND section = ?").all(termCode, section);
+    return res.json(rows);
+  } else if (termCode) {
+    const rows = db.prepare("SELECT * FROM courses WHERE termCode = ?").all(termCode);
+    return res.json(rows);
+  } else {
+    const rows = db.prepare("SELECT * FROM courses ORDER BY termCode DESC, section").all();
+    return res.json(rows);
   }
-
-  if (section) {
-    sql += " AND section = ?";
-    params.push(section);
-  }
-
-  if (name) {
-    sql += " AND courseName LIKE ?";
-    params.push(`%${name}%`);
-  }
-
-  sql += " ORDER BY termCode DESC, courseName ASC";
-
-  const rows = db.prepare(sql).all(...params);
-  res.json(rows);
 });
 
-// ==========================
-// PUBLIC: LIST SHEETS FOR COURSE
-// ==========================
+// List sheets for a course
 app.get("/api/open/sheets/:courseId", (req, res) => {
-  const courseId = sanitizeNumber(Number(req.params.courseId));
+  const courseId = sanitizeNumber(req.params.courseId);
+  if (courseId === null) return res.status(400).json({ error: "Invalid courseId" });
 
-  if (courseId === null)
-    return res.status(400).json({ error: "Invalid course ID" });
-
-  const course = db.prepare(`
-    SELECT * FROM courses WHERE id = ?
-  `).get(courseId);
-
-  if (!course)
-    return res.status(404).json({ error: "Course not found" });
-
-  const sheets = db.prepare(`
-    SELECT id, assignmentName, notBefore, notAfter
-    FROM signup_sheets
-    WHERE courseId = ?
-    ORDER BY id ASC
-  `).all(courseId);
-
+  const sheets = db.prepare("SELECT * FROM signup_sheets WHERE courseId = ? ORDER BY assignmentName").all(courseId);
   res.json(sheets);
 });
 
-// ==========================
-// PUBLIC: LIST SHEETS FOR COURSE
-// ==========================
-app.get("/api/open/sheets/:courseId", (req, res) => {
-  const courseId = sanitizeNumber(Number(req.params.courseId));
+// List slots for a sheet
+app.get("/api/open/sheets/:sheetId/slots", (req, res) => {
+  const sheetId = sanitizeNumber(req.params.sheetId);
+  if (sheetId === null) return res.status(400).json({ error: "Invalid sheetId" });
 
-  if (courseId === null)
-    return res.status(400).json({ error: "Invalid course ID" });
-
-  const course = db.prepare(`
-    SELECT * FROM courses WHERE id = ?
-  `).get(courseId);
-
-  if (!course)
-    return res.status(404).json({ error: "Course not found" });
-
-  const sheets = db.prepare(`
-    SELECT id, assignmentName, notBefore, notAfter
-    FROM signup_sheets
-    WHERE courseId = ?
-    ORDER BY id ASC
-  `).all(courseId);
-
-  res.json(sheets);
+  const slots = db.prepare("SELECT * FROM slots WHERE sheetId = ? ORDER BY startTime").all(sheetId);
+  res.json(slots);
 });
 
-// =====================================================
-// AUTH ENDPOINTS (/api/auth/*)
-// =====================================================
+// --------------------
+// AUTH endpoints
+// --------------------
 
 // Login
 app.post("/api/auth/login", (req, res) => {
-
-  const username = sanitizeString(req.body.username, 25);
-  const password = sanitizeString(req.body.password, 100);
+  const username = sanitizeString(req.body.username, 50);
+  const password = sanitizeString(req.body.password, 200);
 
   if (!username || !password)
     return res.status(400).json({ error: "Missing username or password" });
 
   const user = db.prepare(`
     SELECT id, username, firstName, lastName, passwordHash, role, mustChangePassword
-    FROM users
-    WHERE username = ?
+    FROM users WHERE username = ?
   `).get(username);
 
-  if (!user)
-    return res.status(401).json({ error: "Invalid username or password" });
+  if (!user) return res.status(401).json({ error: "Invalid username or password" });
 
-  const validPassword = bcrypt.compareSync(password, user.passwordHash);
+  const valid = bcrypt.compareSync(password, user.passwordHash);
+  if (!valid) return res.status(401).json({ error: "Invalid username or password" });
 
-  if (!validPassword)
-    return res.status(401).json({ error: "Invalid username or password" });
-
-  // If first login → must change password
+  // Handle first-login
   if (user.mustChangePassword === 1) {
     return res.json({
       mustChangePassword: true,
-      userId: user.id,
+      userID: user.id,
       message: "Password change required"
     });
   }
 
-  // Generate JWT
+  // Generate token
   const token = jwt.sign(
-    {
-      id: user.id,
-      username: user.username,
-      role: user.role
-    },
+    { id: user.id, username: user.username, role: user.role },
     JWT_SECRET,
     { expiresIn: "24h" }
   );
 
-  return res.json({
-    token,
+  // Set HttpOnly cookie
+  res.cookie("authToken", token, {
+    httpOnly: true,
+    secure: false,         // change to true on HTTPS/EC2
+    sameSite: "strict",
+    maxAge: 24 * 60 * 60 * 1000
+  });
+
+  res.json({
+    loggedIn: true,
     role: user.role,
     firstName: user.firstName,
     lastName: user.lastName
   });
 });
 
+// Change password (regular)
+app.post("/api/auth/change-password", authenticateJWT, (req, res) => {
+  const username = sanitizeString(req.body.username, 50);
+  const oldPassword = sanitizeString(req.body.oldPassword, 200);
+  const newPassword = sanitizeString(req.body.newPassword, 200);
+  if (!username || !oldPassword || !newPassword) return res.status(400).json({ error: "Missing fields" });
 
-// Change password
-app.post("/api/auth/change-password", (req, res) => {
+  const user = db.prepare("SELECT * FROM users WHERE username = ?").get(username);
+  if (!user) return res.status(404).json({ error: "User not found" });
 
-  const username = sanitizeString(req.body.username, 25);
-  const oldPassword = sanitizeString(req.body.oldPassword, 100);
-  const newPassword = sanitizeString(req.body.newPassword, 100);
-
-  if (!username || !oldPassword || !newPassword)
-    return res.status(400).json({ error: "Missing fields" });
-
-  const user = db.prepare(`SELECT * FROM users WHERE username = ?`).get(username);
-
-  if (!user)
-    return res.status(404).json({ error: "User not found" });
-
-  const valid = bcrypt.compareSync(oldPassword, user.passwordHash);
-
-  if (!valid)
-    return res.status(401).json({ error: "Old password incorrect" });
+  if (!bcrypt.compareSync(oldPassword, user.passwordHash)) return res.status(401).json({ error: "Old password incorrect" });
 
   const newHash = bcrypt.hashSync(newPassword, 10);
+  db.prepare("UPDATE users SET passwordHash = ?, mustChangePassword = 0 WHERE username = ?").run(newHash, username);
 
-  db.prepare(`
-    UPDATE users
-    SET passwordHash = ?, mustChangePassword = 0
-    WHERE username = ?
-  `).run(newHash, username);
-
-  return res.json({ message: "Password updated successfully" });
+  res.json({ message: "Password updated" });
 });
 
-
-// First login password reset
+// First-login password set (no old password)
 app.post("/api/auth/first-login", (req, res) => {
+  const userID = sanitizeNumber(req.body.userID);
+  const newPassword = sanitizeString(req.body.password, 200);
+  if (userID === null || !newPassword) return res.status(400).json({ error: "Missing fields" });
 
-  const userId = sanitizeNumber(Number(req.body.userId));
-  const newPassword = sanitizeString(req.body.newPassword, 100);
+  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userID);
+  if (!user) return res.status(404).json({ error: "User not found" });
 
-  if (!userId || !newPassword)
-    return res.status(400).json({ error: "Missing fields" });
+  const hash = bcrypt.hashSync(newPassword, 10);
+  db.prepare("UPDATE users SET passwordHash = ?, mustChangePassword = 0 WHERE id = ?").run(hash, userID);
 
-  const hashed = bcrypt.hashSync(newPassword, 10);
+  res.json({ message: "Password set. You may now log in." });
+});
+// log out
+app.post("/api/auth/logout", (req, res) => {
+  res.clearCookie("authToken", {
+    httpOnly: true,
+    secure: false,  // might have to change for ec2
+    sameSite: "strict"
+  });
 
-  db.prepare(`
-    UPDATE users
-    SET passwordHash = ?, mustChangePassword = 0
-    WHERE id = ?
-  `).run(hashed, userId);
-
-  return res.json({ message: "Password set. You may now log in." });
+  res.json({ message: "Logged out" });
 });
 
-// =====================================================
-// SECURE ENDPOINTS (ALL REQUIRE LOGIN)
-// =====================================================
+// verifies the user (admin,ta,student)
+app.get("/api/auth/me", authenticateJWT, (req, res) => {
+  res.json({
+    id: req.user.id,
+    username: req.user.username,
+    role: req.user.role
+  });
+});
+
+// --------------------
+// Secure endpoints require JWT
+// --------------------
 app.use("/api/secure", authenticateJWT);
 
-// --------------------
-// COURSE ENDPOINTS
-// --------------------
-app.post("/api/secure/courses", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
-  const courseName = sanitizeString(req.body.courseName, 100);
-  const section = sanitizeString(req.body.section, 10);
+// Create course (admin or ta)
+app.post("/api/secure/courses", requireAdminOrTA, (req, res) => {
+  const termCode = sanitizeString(req.body.termCode, 20);
+  const courseName = sanitizeString(req.body.courseName, 200);
+  const section = sanitizeString(String(req.body.section || "1"), 20);
 
-  if (termCode === null) return res.status(400).json({ error: "Term code must be 1–9999" });
-  if (!courseName) return res.status(400).json({ error: "Course name required" });
-  if (!section) return res.status(400).json({ error: "Section required" });
+  if (!termCode || !courseName)
+    return res.status(400).json({ error: "Missing fields" });
 
   const exists = db
-    .prepare("SELECT * FROM courses WHERE termCode = ? AND section = ?")
+    .prepare("SELECT id FROM courses WHERE termCode = ? AND section = ?")
     .get(termCode, section);
 
-  if (exists)
-    return res.status(409).json({ error: "Course already exists" });
+  if (exists) return res.status(409).json({ error: "Course exists" });
 
-  db.prepare(`
-    INSERT INTO courses (termCode, courseName, section)
-    VALUES (?, ?, ?)
-  `).run(termCode, courseName, section);
+  db.prepare(
+    "INSERT INTO courses (termCode, courseName, section) VALUES (?, ?, ?)"
+  ).run(termCode, courseName, section);
 
   res.json({ message: "Course created" });
 });
 
-app.put("/api/secure/courses/:courseId", (req, res) => {
-  const courseId = sanitizeNumber(Number(req.params.courseId));
-  if (courseId === null) return res.status(400).json({ error: "Invalid ID" });
+// Update course (admin or ta)
+app.put("/api/secure/courses/:courseId", requireAdminOrTA, (req, res) => {
+  const courseId = sanitizeNumber(req.params.courseId);
+  const termCode = sanitizeString(req.body.termCode, 20);
+  const courseName = sanitizeString(req.body.courseName, 200);
+  const section = sanitizeString(String(req.body.section || "1"), 20);
 
-  const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
-  const courseName = sanitizeString(req.body.courseName, 100);
-  const section = sanitizeString(req.body.section, 10);
+  if (courseId === null)
+    return res.status(400).json({ error: "Invalid courseId" });
 
-  const existing = db.prepare("SELECT * FROM courses WHERE id = ?").get(courseId);
-  if (!existing)
-    return res.status(404).json({ error: "Course not found" });
+  const course = db
+    .prepare("SELECT * FROM courses WHERE id = ?")
+    .get(courseId);
 
-  // updated values
-  const newTermCode = termCode ?? existing.termCode;
-  const newCourseName = courseName || existing.courseName;
-  const newSection = section || existing.section;
+  if (!course) return res.status(404).json({ error: "Course not found" });
 
-  // Check unique constraint
-  const conflict = db.prepare(`
-    SELECT * FROM courses
-    WHERE termCode = ? AND section = ? AND id != ?
-  `).get(newTermCode, newSection, courseId);
-
-  if (conflict)
-    return res.status(409).json({ error: "Another course already uses this term + section" });
-
-  db.prepare(`
-    UPDATE courses
-    SET termCode = ?, courseName = ?, section = ?
-    WHERE id = ?
-  `).run(newTermCode, newCourseName, newSection, courseId);
+  db.prepare(
+    `UPDATE courses 
+     SET termCode = COALESCE(?, termCode),
+         courseName = COALESCE(?, courseName),
+         section = COALESCE(?, section)
+     WHERE id = ?`
+  ).run(termCode || null, courseName || null, section || null, courseId);
 
   res.json({ message: "Course updated" });
 });
 
-app.delete("/api/secure/courses/:courseId", (req, res) => {
-  const courseId = sanitizeNumber(Number(req.params.courseId));
-  if (courseId === null) return res.status(400).json({ error: "Invalid course ID" });
+// Delete course (admin or ta)
+app.delete("/api/secure/courses/:courseId", requireAdminOrTA, (req, res) => {
+  const courseId = sanitizeNumber(req.params.courseId);
+  if (courseId === null)
+    return res.status(400).json({ error: "Invalid courseId" });
 
-  const course = db.prepare("SELECT * FROM courses WHERE id = ?").get(courseId);
-  if (!course) return res.status(404).json({ error: "Course not found" });
-
-  // Check signup sheets
-  const sheet = db
-    .prepare("SELECT * FROM signup_sheets WHERE courseId = ?")
+  // Prevent delete if sheets exist
+  const sheets = db
+    .prepare("SELECT 1 FROM signup_sheets WHERE courseId = ? LIMIT 1")
     .get(courseId);
 
-  if (sheet)
-    return res.status(400).json({ error: "Cannot delete course with existing signup sheets" });
+  if (sheets)
+    return res
+      .status(400)
+      .json({ error: "Cannot delete course with signup sheets" });
 
-  // Check enrolled members
-  const member = db
-    .prepare("SELECT * FROM course_members WHERE courseId = ?")
-    .get(courseId);
+  const info = db
+    .prepare("DELETE FROM courses WHERE id = ?")
+    .run(courseId);
 
-  if (member)
-    return res.status(400).json({ error: "Cannot delete course with enrolled users" });
-
-  db.prepare("DELETE FROM courses WHERE id = ?").run(courseId);
+  if (info.changes === 0)
+    return res.status(404).json({ error: "Course not found" });
 
   res.json({ message: "Course deleted" });
 });
 
 // --------------------
-// MEMBERS ENDPOINTS
+// COURSE MEMBERS (add/remove users to course) - admin or TA
 // --------------------
-app.post("/api/secure/members/:courseId", (req, res) => {
-  const courseId = sanitizeNumber(Number(req.params.courseId));
-  if (courseId === null) return res.status(400).json({ error: "Invalid course ID" });
 
-  const firstName = sanitizeString(req.body.firstName, 50);
-  const lastName = sanitizeString(req.body.lastName, 50);
-  const username = sanitizeString(req.body.username, 25);
-  const password = sanitizeString(req.body.password, 30);
+// Add member to course (admin or TA)
+app.post("/api/secure/courses/:courseId/members", requireAdminOrTA,(req, res) => {
 
-  if (!firstName || !lastName || !username || !password)
-    return res.status(400).json({ error: "Missing required fields" });
+  const courseId = sanitizeNumber(req.params.courseId);
+  const username = sanitizeString(req.body.username, 50);
+  const role = sanitizeString(req.body.role || "student", 20);
 
-  // Check if user exists
-  let user = db.prepare("SELECT * FROM users WHERE username = ?").get(username);
+  if (courseId === null || !username) return res.status(400).json({ error: "Missing fields" });
 
-  if (!user) {
-    // Create user
-    const hash = bcrypt.hashSync(password, 10);
+  const course = db.prepare("SELECT * FROM courses WHERE id = ?").get(courseId);
+  if (!course) return res.status(404).json({ error: "Course not found" });
 
-    db.prepare(`
-      INSERT INTO users (username, firstName, lastName, passwordHash, role, mustChangePassword)
-      VALUES (?, ?, ?, ?, 'student', 1)
-    `).run(username, firstName, lastName, hash);
+  const user = db.prepare("SELECT * FROM users WHERE username = ?").get(username);
+  if (!user) return res.status(404).json({ error: "User not found" });
 
-    user = db.prepare("SELECT * FROM users WHERE username = ?").get(username);
-  }
+  const exists = db.prepare("SELECT * FROM course_members WHERE courseId = ? AND userId = ?").get(courseId, user.id);
+  if (exists) return res.status(409).json({ error: "User already member" });
 
-  // Add to course_members
-  const exists = db.prepare(`
-    SELECT * FROM course_members
-    WHERE courseId = ? AND userId = ?
-  `).get(courseId, user.id);
-
-  if (exists)
-    return res.status(409).json({ error: "User already in this course" });
-
-  db.prepare(`
-    INSERT INTO course_members (courseId, userId)
-    VALUES (?, ?)
-  `).run(courseId, user.id);
+  db.prepare("INSERT INTO course_members (courseId, userId, role) VALUES (?, ?, ?)").run(courseId, user.id, role);
 
   res.json({ message: "Member added" });
 });
 
+// Remove member from course (admin or TA)
+app.delete("/api/secure/courses/:courseId/members/:userId", requireAdminOrTA, (req, res) => {
 
-app.post("/api/secure/members/:courseId/upload", (req, res) => {
-  const courseId = sanitizeNumber(Number(req.params.courseId));
-  if (courseId === null) return res.status(400).json({ error: "Invalid course ID" });
 
-  const csvText = sanitizeString(req.body.csvText, 50000);
-  if (!csvText) return res.status(400).json({ error: "Missing CSV text" });
+  const courseId = sanitizeNumber(req.params.courseId);
+  const userId = sanitizeNumber(req.params.userId);
+  if (courseId === null || userId === null) return res.status(400).json({ error: "Invalid ids" });
 
-  const rows = csvText.trim().split("\n");
-  const results = [];
+  // prevent removal if signups exist
+  const signup = db.prepare(`
+    SELECT 1 FROM signups su
+    JOIN slots s ON s.id = su.slotId
+    JOIN signup_sheets ss ON ss.id = s.sheetId
+    WHERE ss.courseId = ? AND su.userId = ?
+    LIMIT 1
+  `).get(courseId, userId);
 
-  for (let row of rows) {
-    const [lastName, firstName, username, password] =
-      row.split(",").map(x => x.trim());
+  if (signup) return res.status(400).json({ error: "Cannot remove member with signups" });
 
-    if (!firstName || !lastName || !username || !password) {
-      results.push({ row, status: "error", reason: "Missing fields" });
-      continue;
-    }
-
-    let user = db.prepare("SELECT * FROM users WHERE username = ?").get(username);
-
-    if (!user) {
-      // create new user
-      const hash = bcrypt.hashSync(password, 10);
-      db.prepare(`
-        INSERT INTO users (username, firstName, lastName, passwordHash, role, mustChangePassword)
-        VALUES (?, ?, ?, ?, 'student', 1)
-      `).run(username, firstName, lastName, hash);
-
-      user = db.prepare("SELECT * FROM users WHERE username = ?").get(username);
-    }
-
-    // Check membership
-    const exists = db.prepare(`
-      SELECT * FROM course_members
-      WHERE courseId = ? AND userId = ?
-    `).get(courseId, user.id);
-
-    if (exists) {
-      results.push({ row, status: "skipped", reason: "Already enrolled" });
-      continue;
-    }
-
-    db.prepare(`
-      INSERT INTO course_members (courseId, userId)
-      VALUES (?, ?)
-    `).run(courseId, user.id);
-
-    results.push({ row, status: "imported" });
-  }
-
-  res.json({ message: "CSV processed", results });
-});
-
-app.delete("/api/secure/members/:courseId/:userId", (req, res) => {
-  const courseId = sanitizeNumber(Number(req.params.courseId));
-  const userId = sanitizeNumber(Number(req.params.userId));
-
-  if (courseId === null || userId === null)
-    return res.status(400).json({ error: "Invalid parameters" });
-
-  // Check if they have any signups
-  const used = db.prepare(`
-    SELECT * FROM signups
-    WHERE userId = ?
-  `).get(userId);
-
-  if (used)
-    return res.status(400).json({ error: "Cannot remove member with signups" });
-
-  // Remove from the course
-  const info = db.prepare(`
-    DELETE FROM course_members
-    WHERE courseId = ? AND userId = ?
-  `).run(courseId, userId);
-
-  if (info.changes === 0)
-    return res.status(404).json({ error: "Not enrolled in this course" });
+  const info = db.prepare("DELETE FROM course_members WHERE courseId = ? AND userId = ?").run(courseId, userId);
+  if (info.changes === 0) return res.status(404).json({ error: "Member not found" });
 
   res.json({ message: "Member removed" });
 });
 
 // --------------------
-// SIGNUP SHEETS
+// SIGNUP SHEETS (admin or ta)
 // --------------------
-app.post("/api/secure/sheets/:courseId", (req, res) => {
-  const courseId = sanitizeNumber(Number(req.params.courseId));
-  if (courseId === null)
-    return res.status(400).json({ error: "Invalid course ID" });
 
-  const assignmentName = sanitizeString(req.body.assignmentName, 100);
-  const notBefore = sanitizeString(req.body.notBefore, 50);
-  const notAfter = sanitizeString(req.body.notAfter, 50);
+app.post("/api/secure/courses/:courseId/sheets", requireAdminOrTA, (req, res) => {
+  const courseId = sanitizeNumber(req.params.courseId);
+  const assignmentName = sanitizeString(req.body.assignmentName, 200);
+  const notBefore = sanitizeString(req.body.notBefore || "", 50); // ISO string expected or empty
+  const notAfter = sanitizeString(req.body.notAfter || "", 50);
 
-  if (!assignmentName)
-    return res.status(400).json({ error: "Assignment name required" });
+  if (courseId === null || !assignmentName) return res.status(400).json({ error: "Missing fields" });
 
-  // Check course exists
-  const course = db.prepare(`SELECT * FROM courses WHERE id = ?`).get(courseId);
-  if (!course)
-    return res.status(404).json({ error: "Course not found" });
+  const course = db.prepare("SELECT * FROM courses WHERE id = ?").get(courseId);
+  if (!course) return res.status(404).json({ error: "Course not found" });
 
-  // Prevent duplicate assignment names in the same course
-  const exists = db.prepare(`
-    SELECT * FROM signup_sheets
-    WHERE courseId = ? AND assignmentName = ?
-  `).get(courseId, assignmentName);
+  const exists = db.prepare("SELECT id FROM signup_sheets WHERE courseId = ? AND assignmentName = ?").get(courseId, assignmentName);
+  if (exists) return res.status(409).json({ error: "Signup sheet exists" });
 
-  if (exists)
-    return res.status(409).json({ error: "Assignment already exists in this course" });
-
-  db.prepare(`
-    INSERT INTO signup_sheets (courseId, assignmentName, notBefore, notAfter)
-    VALUES (?, ?, ?, ?)
-  `).run(courseId, assignmentName, notBefore, notAfter);
-
+  db.prepare("INSERT INTO signup_sheets (courseId, assignmentName, notBefore, notAfter) VALUES (?, ?, ?, ?)").run(courseId, assignmentName, notBefore || null, notAfter || null);
   res.json({ message: "Signup sheet created" });
 });
 
-app.delete("/api/secure/sheets/:sheetId", (req, res) => {
-  const sheetId = sanitizeNumber(Number(req.params.sheetId));
-  if (sheetId === null)
-    return res.status(400).json({ error: "Invalid sheet ID" });
+app.delete("/api/secure/sheets/:sheetId", requireAdminOrTA, (req, res) => {
+  const sheetId = sanitizeNumber(req.params.sheetId);
+  if (sheetId === null) return res.status(400).json({ error: "Invalid sheetId" });
 
-  // Check if any slot under this sheet has signups
-  const hasSignups = db.prepare(`
-    SELECT su.id
-    FROM signups su
-    JOIN slots s ON s.id = su.slotId
-    WHERE s.sheetId = ?
-    LIMIT 1
+  const slotWithSignup = db.prepare(`
+    SELECT s.id FROM slots s
+    JOIN signups su ON su.slotId = s.id
+    WHERE s.sheetId = ? LIMIT 1
   `).get(sheetId);
 
-  if (hasSignups)
-    return res.status(400).json({ error: "Cannot delete sheet with existing signups" });
+  if (slotWithSignup) return res.status(400).json({ error: "Cannot delete sheet with signups" });
 
-  // Safe: CASCADE will remove slots
-  const info = db.prepare(`
-    DELETE FROM signup_sheets WHERE id = ?
-  `).run(sheetId);
-
-  if (info.changes === 0)
-    return res.status(404).json({ error: "Signup sheet not found" });
+  const info = db.prepare("DELETE FROM signup_sheets WHERE id = ?").run(sheetId);
+  if (info.changes === 0) return res.status(404).json({ error: "Signup sheet not found" });
 
   res.json({ message: "Signup sheet deleted" });
 });
 
-
 // --------------------
-// SLOTS
+// SLOTS (create/update/delete) - admin or ta
 // --------------------
-app.post("/api/secure/slots/:sheetId", (req, res) => {
-  const sheetId = sanitizeNumber(Number(req.params.sheetId));
-  if (sheetId === null)
-    return res.status(400).json({ error: "Invalid sheet ID" });
-
+app.post("/api/secure/sheets/:sheetId/slots", requireAdminOrTA, (req, res) => {
+  const sheetId = sanitizeNumber(req.params.sheetId);
   const startTime = sanitizeString(req.body.startTime, 50);
-  const endTime   = sanitizeString(req.body.endTime, 50);
-  const maxMembers = sanitizeNumber(Number(req.body.maxMembers), 1, 999);
+  const endTime = sanitizeString(req.body.endTime, 50);
+  const maxMembers = sanitizeNumber(req.body.maxMembers);
 
-  if (!startTime || !endTime)
-    return res.status(400).json({ error: "Start and end times are required" });
+  if (sheetId === null || !startTime || !endTime || maxMembers === null) return res.status(400).json({ error: "Missing fields" });
 
-  // Ensure sheet exists
-  const sheet = db.prepare(`SELECT * FROM signup_sheets WHERE id = ?`).get(sheetId);
-  if (!sheet)
-    return res.status(404).json({ error: "Signup sheet not found" });
+  const sheet = db.prepare("SELECT * FROM signup_sheets WHERE id = ?").get(sheetId);
+  if (!sheet) return res.status(404).json({ error: "Sheet not found" });
 
-  // Overlap detection
+  // overlap detection (use ISO times)
   const overlap = db.prepare(`
-    SELECT * FROM slots
+    SELECT 1 FROM slots
     WHERE sheetId = ?
       AND NOT (endTime <= ? OR startTime >= ?)
+    LIMIT 1
   `).get(sheetId, startTime, endTime);
 
-  if (overlap)
-    return res.status(400).json({ error: "Slot overlaps existing slot" });
+  if (overlap) return res.status(400).json({ error: "Slot overlaps existing slot" });
 
-  db.prepare(`
-    INSERT INTO slots (sheetId, startTime, endTime, maxMembers)
-    VALUES (?, ?, ?, ?)
-  `).run(sheetId, startTime, endTime, maxMembers);
+  db.prepare("INSERT INTO slots (sheetId, startTime, endTime, maxMembers) VALUES (?, ?, ?, ?)").run(sheetId, startTime, endTime, maxMembers);
 
   res.json({ message: "Slot created" });
 });
 
-app.put("/api/secure/slots/:slotId", (req, res) => {
-  const slotId = sanitizeNumber(Number(req.params.slotId));
-  if (slotId === null)
-    return res.status(400).json({ error: "Invalid slot ID" });
+app.put("/api/secure/slots/:slotId", requireAdminOrTA, (req, res) => {
+  const slotId = sanitizeNumber(req.params.slotId);
+  const startTime = sanitizeString(req.body.startTime, 50);
+  const endTime = sanitizeString(req.body.endTime, 50);
+  const maxMembers = sanitizeNumber(req.body.maxMembers);
 
-  const slot = db.prepare(`SELECT * FROM slots WHERE id = ?`).get(slotId);
-  if (!slot)
-    return res.status(404).json({ error: "Slot not found" });
+  if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
 
-  const startTime  = sanitizeString(req.body.startTime  ?? slot.startTime, 50);
-  const endTime    = sanitizeString(req.body.endTime    ?? slot.endTime, 50);
-  const maxMembers = sanitizeNumber(Number(req.body.maxMembers ?? slot.maxMembers), 1, 999);
+  const slot = db.prepare("SELECT * FROM slots WHERE id = ?").get(slotId);
+  if (!slot) return res.status(404).json({ error: "Slot not found" });
 
-  // Overlap detection
+  const newStart = startTime || slot.startTime;
+  const newEnd = endTime || slot.endTime;
+  const newMax = maxMembers === null ? slot.maxMembers : maxMembers;
+
   const overlap = db.prepare(`
-    SELECT * FROM slots
-    WHERE sheetId = ?
-      AND id != ?
-      AND NOT (endTime <= ? OR startTime >= ?)
-  `).get(slot.sheetId, slotId, startTime, endTime);
+    SELECT 1 FROM slots WHERE sheetId = ? AND id != ? AND NOT (endTime <= ? OR startTime >= ?) LIMIT 1
+  `).get(slot.sheetId, slotId, newStart, newEnd);
 
-  if (overlap)
-    return res.status(400).json({ error: "Edited slot overlaps another slot" });
+  if (overlap) return res.status(400).json({ error: "Edited slot overlaps existing slot" });
 
-  db.prepare(`
-    UPDATE slots
-    SET startTime = ?, endTime = ?, maxMembers = ?
-    WHERE id = ?
-  `).run(startTime, endTime, maxMembers, slotId);
+  db.prepare("UPDATE slots SET startTime = ?, endTime = ?, maxMembers = ? WHERE id = ?").run(newStart, newEnd, newMax, slotId);
 
   res.json({ message: "Slot updated" });
 });
 
-app.delete("/api/secure/slots/:slotId", (req, res) => {
-  const slotId = sanitizeNumber(Number(req.params.slotId));
-  if (slotId === null)
-    return res.status(400).json({ error: "Invalid slot ID" });
+app.delete("/api/secure/slots/:slotId", requireAdminOrTA, (req, res) => {
+  const slotId = sanitizeNumber(req.params.slotId);
+  if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
 
-  // Check if slot has signups
-  const used = db.prepare(`
-    SELECT id FROM signups WHERE slotId = ? LIMIT 1
-  `).get(slotId);
+  const used = db.prepare("SELECT 1 FROM signups WHERE slotId = ? LIMIT 1").get(slotId);
+  if (used) return res.status(400).json({ error: "Cannot delete slot with signups" });
 
-  if (used)
-    return res.status(400).json({ error: "Cannot delete slot with signups" });
-
-  const info = db.prepare(`
-    DELETE FROM slots WHERE id = ?
-  `).run(slotId);
-
-  if (info.changes === 0)
-    return res.status(404).json({ error: "Slot not found" });
+  const info = db.prepare("DELETE FROM slots WHERE id = ?").run(slotId);
+  if (info.changes === 0) return res.status(404).json({ error: "Slot not found" });
 
   res.json({ message: "Slot deleted" });
 });
@@ -812,23 +591,15 @@ app.delete("/api/secure/slots/:slotId", (req, res) => {
 // --------------------
 // STUDENT SIGNUPS
 // --------------------
-app.get("/api/secure/signups/mine", authenticateJWT, (req, res) => {
-  const userId = req.user.userID;
+app.get("/api/secure/signups/mine", (req, res) => {
+  const userId = req.user.id;
 
   const rows = db.prepare(`
-    SELECT 
-      su.id AS signupId,
-      su.slotId,
-      sl.startTime,
-      sl.endTime,
-      ss.assignmentName,
-      c.courseName,
-      c.termCode,
-      c.section
+    SELECT su.id AS signupId, su.slotId, sl.startTime, sl.endTime, ss.assignmentName, c.courseName
     FROM signups su
-    JOIN slots sl         ON sl.id = su.slotId
+    JOIN slots sl ON sl.id = su.slotId
     JOIN signup_sheets ss ON ss.id = sl.sheetId
-    JOIN courses c        ON c.id = ss.courseId
+    JOIN courses c ON c.id = ss.courseId
     WHERE su.userId = ?
     ORDER BY sl.startTime ASC
   `).all(userId);
@@ -836,74 +607,48 @@ app.get("/api/secure/signups/mine", authenticateJWT, (req, res) => {
   res.json(rows);
 });
 
-
-app.get("/api/secure/signups/available", authenticateJWT, (req, res) => {
-  const userId = req.user.userID;
+app.get("/api/secure/signups/available", (req, res) => {
+  const userId = req.user.id;
   const now = new Date().toISOString();
 
-  // 1. Find courses student is enrolled in
+  // Get courses student is a member of
   const sheets = db.prepare(`
-    SELECT ss.*, c.courseName, c.termCode, c.section
+    SELECT ss.*, c.courseName
     FROM signup_sheets ss
     JOIN courses c ON c.id = ss.courseId
     JOIN course_members cm ON cm.courseId = c.id
     WHERE cm.userId = ?
   `).all(userId);
 
-  let available = [];
+  const available = [];
 
-  for (let sheet of sheets) {
-    // 2. Signup window check
+  for (const sheet of sheets) {
     if (sheet.notBefore && now < sheet.notBefore) continue;
     if (sheet.notAfter && now > sheet.notAfter) continue;
 
-    // 3. Already signed up?
-    const already = db.prepare(`
-      SELECT 1 FROM signups WHERE userId = ?
-      AND slotId IN (
-        SELECT id FROM slots WHERE sheetId = ?
-      )
-    `).get(userId, sheet.id);
-
+    const already = db.prepare("SELECT 1 FROM signups su JOIN slots s ON s.id = su.slotId WHERE su.userId = ? AND s.sheetId = ? LIMIT 1").get(userId, sheet.id);
     if (already) continue;
 
-    // 4. Get all slots for this sheet
-    const slots = db.prepare(`
-      SELECT *
-      FROM slots
-      WHERE sheetId = ?
-      ORDER BY startTime ASC
-    `).all(sheet.id);
+    const slots = db.prepare("SELECT * FROM slots WHERE sheetId = ? ORDER BY startTime").all(sheet.id);
 
-    for (let slot of slots) {
-      // Capacity check
-      const count = db.prepare(`
-        SELECT COUNT(*) AS c FROM signups WHERE slotId = ?
-      `).get(slot.id).c;
-
+    for (const slot of slots) {
+      const count = db.prepare("SELECT COUNT(*) AS c FROM signups WHERE slotId = ?").get(slot.id).c;
       if (count >= slot.maxMembers) continue;
 
-      // ✔ Optional 2-hour/day rule (ISO datetime safe)
-      const slotDate = new Date(slot.startTime).toISOString().slice(0, 10);
-
+      // 2-hour/day rule (optional): compute day by date part
+      const startDate = slot.startTime.slice(0, 10);
       const todays = db.prepare(`
-        SELECT sl.startTime, sl.endTime
-        FROM signups su
+        SELECT sl.startTime, sl.endTime FROM signups su
         JOIN slots sl ON sl.id = su.slotId
-        WHERE su.userId = ?
-          AND DATE(sl.startTime) = DATE(?)
+        WHERE su.userId = ? AND DATE(sl.startTime) = DATE(?)
       `).all(userId, slot.startTime);
 
       let used = 0;
-
-      for (let x of todays) {
-        used += (new Date(x.endTime) - new Date(x.startTime)) / 1000;
+      for (const s of todays) {
+        used += (new Date(s.endTime) - new Date(s.startTime)) / 1000;
       }
-
-      const newDuration =
-        (new Date(slot.endTime) - new Date(slot.startTime)) / 1000;
-
-      if (used + newDuration > 7200) continue;
+      const newDur = (new Date(slot.endTime) - new Date(slot.startTime)) / 1000;
+      if (used + newDur > 7200) continue;
 
       available.push({
         sheetId: sheet.id,
@@ -921,118 +666,74 @@ app.get("/api/secure/signups/available", authenticateJWT, (req, res) => {
   res.json(available);
 });
 
-app.post("/api/secure/signups/:slotId", authenticateJWT, (req, res) => {
-  const slotId = sanitizeNumber(Number(req.params.slotId));
-  const userId = req.user.userID;
+app.post("/api/secure/signups/:slotId", (req, res) => {
+  const userId = req.user.id;
+  const slotId = sanitizeNumber(req.params.slotId);
+  if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
 
-  if (slotId === null)
-    return res.status(400).json({ error: "Invalid slotId" });
-
-  const slot = db.prepare(`SELECT * FROM slots WHERE id = ?`).get(slotId);
+  const slot = db.prepare("SELECT * FROM slots WHERE id = ?").get(slotId);
   if (!slot) return res.status(404).json({ error: "Slot not found" });
 
-  const sheet = db.prepare(`
-    SELECT ss.*, c.id AS courseId
-    FROM signup_sheets ss
-    JOIN courses c ON c.id = ss.courseId
-    WHERE ss.id = ?
-  `).get(slot.sheetId);
-
+  const sheet = db.prepare("SELECT * FROM signup_sheets WHERE id = ?").get(slot.sheetId);
   if (!sheet) return res.status(404).json({ error: "Sheet not found" });
 
   const now = new Date().toISOString();
+  if (sheet.notBefore && now < sheet.notBefore) return res.status(403).json({ error: "Signup not open yet" });
+  if (sheet.notAfter && now > sheet.notAfter) return res.status(403).json({ error: "Signup closed" });
 
-  // Window check
-  if (sheet.notBefore && now < sheet.notBefore)
-    return res.status(403).json({ error: "Signup not open yet" });
-
-  if (sheet.notAfter && now > sheet.notAfter)
-    return res.status(403).json({ error: "Signup closed" });
-
-  // Must be enrolled in course
-  const enrolled = db.prepare(`
-    SELECT 1 FROM course_members
-    WHERE courseId = ? AND userId = ?
-  `).get(sheet.courseId, userId);
-
-  if (!enrolled)
-    return res.status(403).json({ error: "Not enrolled in this course" });
-
-  // Already signed up?
-  const alreadySheet = db.prepare(`
-    SELECT 1 FROM signups
-    WHERE userId = ?
-      AND slotId IN (SELECT id FROM slots WHERE sheetId = ?)
-  `).get(userId, sheet.id);
-
-  if (alreadySheet)
-    return res.status(400).json({ error: "Already signed up for this sheet" });
+  // Already signed up on this sheet?
+  const exists = db.prepare("SELECT 1 FROM signups su JOIN slots s ON s.id = su.slotId WHERE su.userId = ? AND s.sheetId = ? LIMIT 1").get(userId, sheet.id);
+  if (exists) return res.status(400).json({ error: "Already signed up for this sheet" });
 
   // Capacity
-  const count = db.prepare(`
-    SELECT COUNT(*) AS c FROM signups WHERE slotId = ?
-  `).get(slotId).c;
+  const count = db.prepare("SELECT COUNT(*) AS c FROM signups WHERE slotId = ?").get(slotId).c;
+  if (count >= slot.maxMembers) return res.status(400).json({ error: "Slot full" });
 
-  if (count >= slot.maxMembers)
-    return res.status(400).json({ error: "Slot full" });
+  // 2-hour/day
+  const todays = db.prepare(`
+    SELECT sl.startTime, sl.endTime FROM signups su
+    JOIN slots sl ON sl.id = su.slotId
+    WHERE su.userId = ? AND DATE(sl.startTime) = DATE(?)
+  `).all(userId, slot.startTime);
 
-  // All checks passed → insert
-  db.prepare(`
-    INSERT INTO signups (slotId, userId)
-    VALUES (?, ?)
-  `).run(slotId, userId);
+  let used = 0;
+  for (const s of todays) used += (new Date(s.endTime) - new Date(s.startTime)) / 1000;
+  const newDur = (new Date(slot.endTime) - new Date(slot.startTime)) / 1000;
+  if (used + newDur > 7200) return res.status(400).json({ error: "Exceeds daily 2-hour limit" });
 
-  res.json({ message: "Signup successful" });
+  // Membership required
+  const member = db.prepare("SELECT 1 FROM course_members WHERE courseId = ? AND userId = ?").get(sheet.courseId, userId);
+  if (!member) return res.status(403).json({ error: "Not enrolled in this course" });
+
+  db.prepare("INSERT INTO signups (slotId, userId) VALUES (?, ?)").run(slotId, userId);
+  res.json({ message: "Signed up" });
 });
 
-app.delete("/api/secure/signups/:slotId", authenticateJWT, (req, res) => {
-  const slotId = sanitizeNumber(Number(req.params.slotId));
-  const userId = req.user.userID;
+app.delete("/api/secure/signups/:slotId", (req, res) => {
+  const userId = req.user.id;
+  const slotId = sanitizeNumber(req.params.slotId);
+  if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
 
-  if (slotId === null)
-    return res.status(400).json({ error: "Invalid slotId" });
+  const signup = db.prepare("SELECT * FROM signups WHERE slotId = ? AND userId = ?").get(slotId, userId);
+  if (!signup) return res.status(404).json({ error: "Not signed up for this slot" });
 
-  const signup = db.prepare(`
-    SELECT * FROM signups 
-    WHERE slotId = ? AND userId = ?
-  `).get(slotId, userId);
-
-  if (!signup)
-    return res.status(404).json({ error: "You are not signed up for this slot" });
-
-  db.prepare(`
-    DELETE FROM signups WHERE id = ?
-  `).run(signup.id);
-
+  db.prepare("DELETE FROM signups WHERE id = ?").run(signup.id);
   res.json({ message: "Signup withdrawn" });
 });
 
 // --------------------
-// GRADING
+// GRADING (TA global can grade any course)
 // --------------------
-app.get("/api/secure/grades/:slotId/current", authenticateJWT, requireRole("ta"), (req, res) => {
-  const slotId = sanitizeNumber(Number(req.params.slotId));
+
+app.get("/api/secure/grades/:slotId/current", requireAdminOrTA, (req, res) => {
+  const slotId = sanitizeNumber(req.params.slotId);
   if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
 
-  const slot = db.prepare(`
-    SELECT sl.*, ss.assignmentName, ss.id AS sheetId
-    FROM slots sl
-    JOIN signup_sheets ss ON ss.id = sl.sheetId
-    WHERE sl.id = ?
-  `).get(slotId);
-
+  const slot = db.prepare("SELECT sl.*, ss.assignmentName, ss.id AS sheetId FROM slots sl JOIN signup_sheets ss ON ss.id = sl.sheetId WHERE sl.id = ?").get(slotId);
   if (!slot) return res.status(404).json({ error: "Slot not found" });
 
   const students = db.prepare(`
-    SELECT 
-      su.id AS signupId,
-      u.id AS userId,
-      u.firstName,
-      u.lastName,
-      g.mark,
-      g.bonus,
-      g.penalty,
-      g.comment
+    SELECT su.id AS signupId, u.id AS userId, u.firstName, u.lastName, g.mark, g.bonus, g.penalty, g.comment
     FROM signups su
     JOIN users u ON u.id = su.userId
     LEFT JOIN grades g ON g.signupId = su.id
@@ -1040,194 +741,129 @@ app.get("/api/secure/grades/:slotId/current", authenticateJWT, requireRole("ta")
     ORDER BY u.lastName, u.firstName
   `).all(slotId);
 
-  res.json({
-    slot,
-    students
-  });
+  res.json({ slot, students });
 });
 
-// =====================================================
-// GRADING: PREVIOUS SLOT
-// =====================================================
-app.get("/api/secure/grades/:slotId/prev", authenticateJWT, requireRole("ta"), (req, res) => {
-  const slotId = sanitizeNumber(Number(req.params.slotId));
+// prev / next slot helpers
+app.get("/api/secure/grading/:slotId/prev", requireAdminOrTA, (req, res) => {
+  const slotId = sanitizeNumber(req.params.slotId);
   if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
 
-  const slot = db.prepare(`SELECT * FROM slots WHERE id = ?`).get(slotId);
+  const slot = db.prepare("SELECT * FROM slots WHERE id = ?").get(slotId);
   if (!slot) return res.status(404).json({ error: "Slot not found" });
 
-  const prev = db.prepare(`
-    SELECT *
-    FROM slots
-    WHERE sheetId = ? AND startTime < ?
-    ORDER BY startTime DESC
-    LIMIT 1
-  `).get(slot.sheetId, slot.startTime);
-
+  const prev = db.prepare("SELECT * FROM slots WHERE sheetId = ? AND startTime < ? ORDER BY startTime DESC LIMIT 1").get(slot.sheetId, slot.startTime);
   if (!prev) return res.status(404).json({ error: "No previous slot" });
 
   res.json(prev);
 });
 
-// =====================================================
-// GRADING: NEXT SLOT
-// =====================================================
-app.get("/api/secure/grades/:slotId/next", authenticateJWT, requireRole("ta"), (req, res) => {
-  const slotId = sanitizeNumber(Number(req.params.slotId));
+app.get("/api/secure/grading/:slotId/next", requireAdminOrTA, (req, res) => {
+  const slotId = sanitizeNumber(req.params.slotId);
   if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
 
-  const slot = db.prepare(`SELECT * FROM slots WHERE id = ?`).get(slotId);
+  const slot = db.prepare("SELECT * FROM slots WHERE id = ?").get(slotId);
   if (!slot) return res.status(404).json({ error: "Slot not found" });
 
-  const next = db.prepare(`
-    SELECT *
-    FROM slots
-    WHERE sheetId = ? AND startTime > ?
-    ORDER BY startTime ASC
-    LIMIT 1
-  `).get(slot.sheetId, slot.startTime);
-
+  const next = db.prepare("SELECT * FROM slots WHERE sheetId = ? AND startTime > ? ORDER BY startTime ASC LIMIT 1").get(slot.sheetId, slot.startTime);
   if (!next) return res.status(404).json({ error: "No next slot" });
 
   res.json(next);
 });
-// =====================================================
-// GRADING: SUBMIT OR UPDATE GRADE
-// =====================================================
-app.post("/api/secure/grading/:signupId", authenticateJWT, requireRole("ta"), (req, res) => {
-  const signupId = sanitizeNumber(Number(req.params.signupId));
-  if (signupId === null) return res.status(400).json({ error: "Invalid signupId" });
 
-  const mark   = sanitizeNumber(Number(req.body.mark),   0, 999);
-  const bonus  = sanitizeNumber(Number(req.body.bonus),  0, 999);
-  const penalty = sanitizeNumber(Number(req.body.penalty), 0, 999);
-  const comment = sanitizeString(req.body.comment, 500);
+// Submit/update grade by signupId
+app.post("/api/secure/grading/:signupId", requireAdminOrTA,(req, res) => {
+  const signupId = sanitizeNumber(req.params.signupId);
+  const mark = sanitizeNumber(req.body.mark, 0, 999);
+  const bonus = sanitizeNumber(req.body.bonus, 0, 999) ?? 0;
+  const penalty = sanitizeNumber(req.body.penalty, 0, 999) ?? 0;
+  const comment = sanitizeString(req.body.comment, 800);
 
-  if (mark === null) return res.status(400).json({ error: "Invalid mark" });
+  if (signupId === null || mark === null) return res.status(400).json({ error: "Missing fields" });
 
-  const signup = db.prepare(`SELECT * FROM signups WHERE id = ?`).get(signupId);
+  const signup = db.prepare("SELECT * FROM signups WHERE id = ?").get(signupId);
   if (!signup) return res.status(404).json({ error: "Signup not found" });
 
-  // UPSERT grade
   db.prepare(`
-    INSERT INTO grades (signupId, mark, bonus, penalty, comment, gradedBy)
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(signupId)
-    DO UPDATE SET mark = excluded.mark,
-                  bonus = excluded.bonus,
-                  penalty = excluded.penalty,
-                  comment = excluded.comment,
-                  gradedBy = excluded.gradedBy,
-                  gradedAt = CURRENT_TIMESTAMP
-  `).run(signupId, mark, bonus, penalty, comment, req.user.userID);
+    INSERT INTO grades (signupId, mark, bonus, penalty, comment, gradedBy, gradedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(signupId) DO UPDATE SET
+      mark = excluded.mark,
+      bonus = excluded.bonus,
+      penalty = excluded.penalty,
+      comment = excluded.comment,
+      gradedBy = excluded.gradedBy,
+      gradedAt = excluded.gradedAt
+  `).run(signupId, mark, bonus, penalty, comment || null, req.user.id, new Date().toISOString());
 
-  // AUDIT LOG
-  db.prepare(`
-    INSERT INTO audit_log (signupId, userId, type, description)
-    VALUES (?, ?, 'grade', ?)
-  `).run(
-    signupId,
-    req.user.userID,
-    `Updated grade: mark=${mark}, bonus=${bonus}, penalty=${penalty}`
-  );
+  db.prepare("INSERT INTO audit_log (signupId, userId, type, description) VALUES (?, ?, 'grade', ?)").run(signupId, req.user.id, `Graded signup ${signupId} mark=${mark}`);
 
   res.json({ message: "Grade saved" });
 });
 
-// =====================================================
-// ADMIN ENDPOINTS
-// =====================================================
-app.use("/api/admin", authenticateJWT, requireRole("admin"));
-
+// --------------------
+// ADMIN endpoints (global)
+// --------------------
 app.post("/api/admin/promote/:userId", authenticateJWT, requireRole("admin"), (req, res) => {
-  const userId = sanitizeNumber(Number(req.params.userId));
+  const userId = sanitizeNumber(req.params.userId);
   if (userId === null) return res.status(400).json({ error: "Invalid userId" });
 
-  const user = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId);
+  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
   if (!user) return res.status(404).json({ error: "User not found" });
 
-  db.prepare(`UPDATE users SET role = 'ta' WHERE id = ?`).run(userId);
-
-  db.prepare(`
-    INSERT INTO audit_log (type, userId, timestamp, description)
-    VALUES ('admin-promote', ?, strftime('%s','now'), ?)
-  `).run(
-    req.user.userID,
-    `Promoted user ${user.username} (ID ${userId}) to TA`
-  );
+  db.prepare("UPDATE users SET role = 'ta' WHERE id = ?").run(userId);
+  db.prepare("INSERT INTO audit_log (userId, type, description) VALUES (?, 'admin-promote', ?)").run(req.user.id, `Promoted user ${user.username} to TA`);
 
   res.json({ message: `${user.username} promoted to TA` });
 });
 
 app.post("/api/admin/demote/:userId", authenticateJWT, requireRole("admin"), (req, res) => {
-  const userId = sanitizeNumber(Number(req.params.userId));
+  const userId = sanitizeNumber(req.params.userId);
   if (userId === null) return res.status(400).json({ error: "Invalid userId" });
 
-  const user = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId);
+  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
   if (!user) return res.status(404).json({ error: "User not found" });
 
-  db.prepare(`UPDATE users SET role = 'student' WHERE id = ?`).run(userId);
-
-  db.prepare(`
-    INSERT INTO audit_log (type, userId, timestamp, description)
-    VALUES ('admin-demote', ?, strftime('%s','now'), ?)
-  `).run(
-    req.user.userID,
-    `Demoted user ${user.username} (ID ${userId}) to student`
-  );
+  db.prepare("UPDATE users SET role = 'student' WHERE id = ?").run(userId);
+  db.prepare("INSERT INTO audit_log (userId, type, description) VALUES (?, 'admin-demote', ?)").run(req.user.id, `Demoted user ${user.username} to student`);
 
   res.json({ message: `${user.username} demoted to student` });
 });
 
-// =====================================================
-// ADMIN: RESET USER PASSWORD
-// =====================================================
+// Reset password (admin)
 app.post("/api/admin/reset-password/:userId", authenticateJWT, requireRole("admin"), (req, res) => {
-  const userId = sanitizeNumber(Number(req.params.userId));
+  const userId = sanitizeNumber(req.params.userId);
   if (userId === null) return res.status(400).json({ error: "Invalid userId" });
 
-  const user = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId);
+  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
   if (!user) return res.status(404).json({ error: "User not found" });
 
-  // Generate temporary password
-  const tempPass = Math.random().toString(36).slice(-10);
-  const hash = bcrypt.hashSync(tempPass, 10);
+  const temp = Math.random().toString(36).slice(-10);
+  const hash = bcrypt.hashSync(temp, 10);
+  db.prepare("UPDATE users SET passwordHash = ?, mustChangePassword = 1 WHERE id = ?").run(hash, userId);
+  db.prepare("INSERT INTO audit_log (userId, type, description) VALUES (?, 'admin-reset-password', ?)").run(req.user.id, `Admin reset password for ${user.username}`);
 
-  db.prepare(`
-    UPDATE users
-    SET passwordHash = ?, mustChangePassword = 1
-    WHERE id = ?
-  `).run(hash, userId);
-
-  db.prepare(`
-    INSERT INTO audit_log (type, userId, timestamp, description)
-    VALUES ('admin-reset-password', ?, strftime('%s','now'), ?)
-  `).run(
-    req.user.userID,
-    `Admin reset password for user ${user.username} (ID ${userId})`
-  );
-
-  res.json({
-    message: "Password reset",
-    tempPassword: tempPass
-  });
+  res.json({ message: "Password reset", tempPassword: temp });
 });
 
-
-// =====================================================
-// ADMIN: VIEW AUDIT LOG
-// =====================================================
+// View audit log (admin)
 app.get("/api/admin/audit", authenticateJWT, requireRole("admin"), (req, res) => {
+  const rows = db.prepare("SELECT a.*, u.username FROM audit_log a LEFT JOIN users u ON u.id = a.userId ORDER BY a.timestamp DESC LIMIT 500").all();
+  res.json(rows);
+});
+
+// View all users in data base:
+app.get("/api/secure/admin/users", authenticateJWT, requireRole("admin"), (req, res) => {
   const rows = db.prepare(`
-    SELECT a.*, u.username
-    FROM audit_log a
-    LEFT JOIN users u ON u.id = a.userId
-    ORDER BY a.timestamp DESC
-    LIMIT 500
+    SELECT id, username, firstName, lastName, role
+    FROM users
+    ORDER BY username ASC
   `).all();
 
   res.json(rows);
 });
+
+
 
 
 /*
