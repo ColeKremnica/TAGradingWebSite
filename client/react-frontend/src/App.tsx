@@ -12,6 +12,9 @@ import AdminAudit from "./pages/AdminAudit";
 import AdminUsers from "./pages/AdminUsers";
 import RequireAdmin from "./components/RequireAdmin";
 import RequireTAorAdmin from './components/RequireRole';
+import GradingSelectPage from './pages/GradingSelectPage';
+import StudentDashboard from './pages/StudentDashboard';
+import RequireStudent from './components/RequireStudent';
 
 function App() {
   return (
@@ -22,10 +25,15 @@ function App() {
 
         <Route path="/first-login" element={<FirstLoginPage />} />
 
+        <Route element={<RequireStudent />}>
+          <Route path="/student"element={<StudentDashboard />}/>
+        </Route>
+
         <Route element={<RequireTAorAdmin />}>
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/signup" element={<SignupPage />} />
           <Route path="/grading/:slotId" element={<GradingPage />} />
+          <Route path="/grading/"element={<GradingSelectPage />} />
         </Route>
 
 

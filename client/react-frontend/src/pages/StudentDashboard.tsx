@@ -1,0 +1,164 @@
+import { useEffect, useState } from "react";
+
+interface Slot {
+  signupId?: number;     // present if student already signed up
+  slotId: number;
+  courseName: string;
+  assignmentName: string;
+  startTime: string;
+  endTime: string;
+  members: number;
+  maxMembers: number;
+  mark?: number;
+  bonus?: number;
+  penalty?: number;
+  comment?: string;
+}
+
+export default function StudentDashboard() {
+
+  const [mySlots, setMySlots] = useState<Slot[]>([]);
+  const [availableSlots, setAvailableSlots] = useState<Slot[]>([]);
+  const [message, setMessage] = useState("");
+
+  // Load all data
+  async function loadData() {
+    const res = await fetch("http://localhost:8080/api/secure/student/slots", {
+      credentials: "include"
+    });
+
+    const data = await res.json();
+
+    if (res.ok) {
+      setMySlots(data.mySlots);
+      setAvailableSlots(data.availableSlots);
+    } else {
+      setMessage(data.error);
+    }
+  }
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  // ------------------------
+  // SIGN UP
+  // ------------------------
+  async function signup(slotId: number) {
+    const res = await fetch(`http://localhost:8080/api/secure/student/signup/${slotId}`, {
+      method: "POST",
+      credentials: "include"
+    });
+
+    const data = await res.json();
+    setMessage(data.message || data.error);
+
+    if (res.ok) loadData();
+  }
+
+
+  // ------------------------
+  // LEAVE SLOT
+  // ------------------------
+  async function leave(signupId: number) {
+    const res = await fetch(`http://localhost:8080/api/secure/student/leave/${signupId}`, {
+      method: "DELETE",
+      credentials: "include"
+    });
+
+    const data = await res.json();
+    setMessage(data.message || data.error);
+
+    if (res.ok) loadData();
+  }
+
+
+  return (
+    <div className="container mt-4">
+      <h2>Student Dashboard</h2>
+
+      {message && <div className="alert alert-info mt-3">{message}</div>}
+
+      {/* ========================== */}
+      {/* MY SLOTS */}
+      {/* ========================== */}
+      <h4 className="mt-4">Your Signed-Up Slots</h4>
+      <table className="table table-striped mt-2">
+        <thead>
+          <tr>
+            <th>Course</th>
+            <th>Assignment</th>
+            <th>Time</th>
+            <th>Final Grade</th>
+            <th>Comment</th>
+            <th></th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {mySlots.map((s) => {
+            const finalGrade =
+              (s.mark ?? 0) + (s.bonus ?? 0) - (s.penalty ?? 0);
+
+            return (
+              <tr key={s.slotId}>
+                <td>{s.courseName}</td>
+                <td>{s.assignmentName}</td>
+                <td>{s.startTime} → {s.endTime}</td>
+                <td>{isNaN(finalGrade) ? "-" : finalGrade}</td>
+                <td>{s.comment ?? "-"}</td>
+                <td>
+                  {s.signupId && (
+                    <button
+                      className="btn btn-danger btn-sm"
+                      onClick={() => leave(s.signupId!)}
+                    >
+                      Leave
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+
+      {/* ========================== */}
+      {/* AVAILABLE SLOTS */}
+      {/* ========================== */}
+      <h4 className="mt-5">Available Slots</h4>
+      <table className="table table-bordered mt-2">
+        <thead>
+          <tr>
+            <th>Course</th>
+            <th>Assignment</th>
+            <th>Time</th>
+            <th>Members</th>
+            <th></th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {availableSlots.map((s) => (
+            <tr key={s.slotId}>
+              <td>{s.courseName}</td>
+              <td>{s.assignmentName}</td>
+              <td>{s.startTime} → {s.endTime}</td>
+              <td>{s.members}/{s.maxMembers}</td>
+              <td>
+                <button
+                  className="btn btn-success btn-sm"
+                  onClick={() => signup(s.slotId)}
+                >
+                  Sign Up
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+    </div>
+  );
+}

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 export default function LoginPage() {
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
@@ -16,8 +16,8 @@ export default function LoginPage() {
       const res = await fetch("http://localhost:8080/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        credentials: "include",          //  allow cookies
-        body: JSON.stringify({ username, password }),
+        credentials: "include",
+        body: JSON.stringify({ email, password }),
       });
 
       const data = await res.json();
@@ -27,17 +27,17 @@ export default function LoginPage() {
         return;
       }
 
-      // 🔐 First login → change password screen
+      // 🔐 First login (must change password)
       if (data.mustChangePassword) {
         sessionStorage.setItem("firstLoginUserID", data.userID);
         navigate("/first-login");
         return;
       }
 
-      // ✔ Save role only (NOT token)
+      // Save role only
       sessionStorage.setItem("role", data.role);
 
-      // Redirect based on role
+      // Redirect by role
       if (data.role === "admin") navigate("/admin");
       else if (data.role === "ta") navigate("/courses");
       else navigate("/courses");
@@ -55,11 +55,12 @@ export default function LoginPage() {
 
       <form onSubmit={handleLogin}>
         <div className="mb-3">
-          <label className="form-label">Username</label>
+          <label className="form-label">Email</label>
           <input
+            type="email"
             className="form-control"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
             required
           />
         </div>
