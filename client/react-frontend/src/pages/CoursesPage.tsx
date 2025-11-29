@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import AdminNavbar from "../components/AdminNavBar"; 
 
 interface Course {
   id: number;
@@ -164,8 +165,10 @@ export default function CoursesPage() {
   // ADD MEMBER
   // ----------------------------------------------------
   const addMember = async () => {
-    if (!selectedCourse || !newMemberEmail) return;
+  if (!selectedCourse || !newMemberEmail) return;
 
+  try {
+    // Make the API call to add the member
     const res = await fetch(
       `http://localhost:8080/api/secure/courses/${selectedCourse.id}/members`,
       {
@@ -176,15 +179,25 @@ export default function CoursesPage() {
       }
     );
 
+    // Parse the response
     const data = await res.json();
+
+    // Show message based on response
     setMessage(data.message || data.error);
 
     if (res.ok) {
+      // Clear the email input field
       setNewMemberEmail("");
+
+      // Reload the members for the selected course
       await loadMembers(selectedCourse.id);
-      await loadCourses(); // refresh roles
     }
-  };
+  } catch (error) {
+    // Handle any errors that occur during the fetch call
+    setMessage("An error occurred while adding the member.");
+    console.error("Error adding member:", error);
+  }
+};
 
   // ----------------------------------------------------
   // REMOVE MEMBER
@@ -239,6 +252,8 @@ export default function CoursesPage() {
   // ======================================================
 
   return (
+        <>
+      <AdminNavbar />
     <div className="container mt-4">
       <h2>Courses</h2>
 
@@ -427,5 +442,6 @@ export default function CoursesPage() {
         </div>
       )}
     </div>
+    </>
   );
 }

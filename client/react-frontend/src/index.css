@@ -23,6 +23,7 @@ a:hover {
 }
 
 body {
+  padding-top: 100px; /* Space for the navbar */
   margin: 0;
   display: flex;
   place-items: center;

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import AdminNavbar from "../components/AdminNavBar"; 
 
 interface Course {
   id: number;
@@ -63,6 +64,8 @@ export default function GradingSelectPage() {
   }
 
   return (
+        <>
+      <AdminNavbar />
     <div className="container mt-4">
 
       <h2>Start Grading</h2>
@@ -214,5 +217,6 @@ export default function GradingSelectPage() {
         </div>
       )}
     </div>
+    </>
   );
 }

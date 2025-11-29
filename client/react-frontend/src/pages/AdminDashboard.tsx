@@ -1,11 +1,14 @@
 import { Link } from "react-router-dom";
+import AdminNavbar from "../components/AdminNavBar"; 
 
 export default function AdminDashboard() {
   return (
+        <>
+      <AdminNavbar />
     <div className="container mt-4">
       <h1>Admin Dashboard</h1>
 
-      <div className="list-group mt-4">
+
 
         {/* USER MANAGEMENT */}
         <Link to="/admin/users" className="list-group-item list-group-item-action">
@@ -33,6 +36,7 @@ export default function AdminDashboard() {
         </Link>
 
       </div>
-    </div>
+
+    </>
   );
 }

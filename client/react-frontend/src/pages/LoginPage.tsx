@@ -38,9 +38,9 @@ export default function LoginPage() {
       sessionStorage.setItem("role", data.role);
 
       // Redirect by role
-      if (data.role === "admin") navigate("/admin");
-      else if (data.role === "ta") navigate("/courses");
-      else navigate("/courses");
+      if (data.role === "admin") navigate("/admin/users");
+      else if (data.role === "ta") navigate("/ta");
+      else navigate("/student");
 
     } catch (err) {
       setError("Server unreachable");

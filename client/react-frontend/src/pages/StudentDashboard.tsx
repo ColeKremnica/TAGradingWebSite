@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
 interface Slot {
-  signupId?: number;     // present if student already signed up
+  signupId?: number;
   slotId: number;
   courseName: string;
   assignmentName: string;
@@ -15,23 +16,23 @@ interface Slot {
   comment?: string;
 }
 
-export default function StudentDashboard() {
 
+
+export default function StudentDashboard() {
   const [mySlots, setMySlots] = useState<Slot[]>([]);
   const [availableSlots, setAvailableSlots] = useState<Slot[]>([]);
   const [message, setMessage] = useState("");
 
-  // Load all data
   async function loadData() {
     const res = await fetch("http://localhost:8080/api/secure/student/slots", {
-      credentials: "include"
+      credentials: "include",
     });
 
     const data = await res.json();
 
     if (res.ok) {
       setMySlots(data.mySlots);
-      setAvailableSlots(data.availableSlots);
+      setAvailableSlots(data.availableSlots); 
     } else {
       setMessage(data.error);
     }
@@ -41,37 +42,43 @@ export default function StudentDashboard() {
     loadData();
   }, []);
 
-  // ------------------------
-  // SIGN UP
-  // ------------------------
+  
+
+
+
   async function signup(slotId: number) {
-    const res = await fetch(`http://localhost:8080/api/secure/student/signup/${slotId}`, {
-      method: "POST",
-      credentials: "include"
-    });
-
-    const data = await res.json();
+    const res = await fetch(
+      `http://localhost:8080/api/secure/student/signup/${slotId}`,
+      {
+        method: "POST",
+        credentials: "include",
+      }
+    );
+      const data = await res.json();
+    console.log("SIGNUP RESPONSE:", data);   // ← ADD THIS
     setMessage(data.message || data.error);
 
-    if (res.ok) loadData();
+    if (res.ok) {
+      await loadData();
+    }
   }
 
-
-  // ------------------------
-  // LEAVE SLOT
-  // ------------------------
   async function leave(signupId: number) {
-    const res = await fetch(`http://localhost:8080/api/secure/student/leave/${signupId}`, {
-      method: "DELETE",
-      credentials: "include"
-    });
+    const res = await fetch(
+      `http://localhost:8080/api/secure/student/leave/${signupId}`,
+      {
+        method: "DELETE",
+        credentials: "include",
+      }
+    );
 
     const data = await res.json();
     setMessage(data.message || data.error);
 
-    if (res.ok) loadData();
+     if (res.ok) {
+      await loadData();
+    }
   }
-
 
   return (
     <div className="container mt-4">
@@ -104,7 +111,9 @@ export default function StudentDashboard() {
               <tr key={s.slotId}>
                 <td>{s.courseName}</td>
                 <td>{s.assignmentName}</td>
-                <td>{s.startTime} → {s.endTime}</td>
+                <td>
+                  {s.startTime} → {s.endTime}
+                </td>
                 <td>{isNaN(finalGrade) ? "-" : finalGrade}</td>
                 <td>{s.comment ?? "-"}</td>
                 <td>
@@ -122,7 +131,6 @@ export default function StudentDashboard() {
           })}
         </tbody>
       </table>
-
 
       {/* ========================== */}
       {/* AVAILABLE SLOTS */}
@@ -144,8 +152,12 @@ export default function StudentDashboard() {
             <tr key={s.slotId}>
               <td>{s.courseName}</td>
               <td>{s.assignmentName}</td>
-              <td>{s.startTime} → {s.endTime}</td>
-              <td>{s.members}/{s.maxMembers}</td>
+              <td>
+                {s.startTime} → {s.endTime}
+              </td>
+              <td>
+                {s.members}/{s.maxMembers}
+              </td>
               <td>
                 <button
                   className="btn btn-success btn-sm"
@@ -158,7 +170,6 @@ export default function StudentDashboard() {
           ))}
         </tbody>
       </table>
-
     </div>
   );
 }

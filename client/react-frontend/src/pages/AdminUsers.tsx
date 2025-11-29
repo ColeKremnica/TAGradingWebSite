@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import AdminNavbar from "../components/AdminNavBar"; 
 
 export default function AdminUsers() {
   const [users, setUsers] = useState<any[]>([]);
@@ -123,7 +124,10 @@ export default function AdminUsers() {
   if (loading) return <p>Loading users…</p>;
 
   return (
-    <div className="container mt-4">
+    <>
+      <AdminNavbar />
+
+        <div className="container mt-4">
       <h2>Manage Users</h2>
 
       {message && <div className="alert alert-info mt-3">{message}</div>}
@@ -251,5 +255,7 @@ export default function AdminUsers() {
 
       </div>
     </div>
+  </>
+    
   );
 }
