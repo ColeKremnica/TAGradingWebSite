@@ -27,19 +27,19 @@ export default function LoginPage() {
         return;
       }
 
-      // 🔐 First login (must change password)
+      //  First login (must change password)
       if (data.mustChangePassword) {
         sessionStorage.setItem("firstLoginUserID", data.userID);
         navigate("/first-login");
         return;
       }
 
-      // Save role only
-      sessionStorage.setItem("role", data.role);
+      // SAVE FULL USER OBJECT (CRITICAL FIX)
+      localStorage.setItem("user", JSON.stringify(data.user));
 
       // Redirect by role
-      if (data.role === "admin") navigate("/admin/users");
-      else if (data.role === "ta") navigate("/ta");
+      if (data.user.role === "admin") navigate("/admin/users");
+      else if (data.user.role === "ta") navigate("/ta");
       else navigate("/student");
 
     } catch (err) {

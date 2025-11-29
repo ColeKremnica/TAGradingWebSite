@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+
 
 interface Slot {
   signupId?: number;
@@ -90,47 +90,51 @@ export default function StudentDashboard() {
       {/* MY SLOTS */}
       {/* ========================== */}
       <h4 className="mt-4">Your Signed-Up Slots</h4>
-      <table className="table table-striped mt-2">
-        <thead>
-          <tr>
-            <th>Course</th>
-            <th>Assignment</th>
-            <th>Time</th>
-            <th>Final Grade</th>
-            <th>Comment</th>
-            <th></th>
-          </tr>
-        </thead>
+        <table className="table table-striped mt-2">
+          <thead>
+            <tr>
+              <th>Course</th>
+              <th>Assignment</th>
+              <th>Time</th>
+              <th>Final Grade</th>
+              <th></th>
+            </tr>
+          </thead>
 
-        <tbody>
-          {mySlots.map((s) => {
-            const finalGrade =
-              (s.mark ?? 0) + (s.bonus ?? 0) - (s.penalty ?? 0);
+          <tbody>
+            {mySlots.map((s) => {
+              const finalGrade =
+                s.mark == null
+                  ? null
+                  : (s.mark + (s.bonus ?? 0) - (s.penalty ?? 0));
 
-            return (
-              <tr key={s.slotId}>
-                <td>{s.courseName}</td>
-                <td>{s.assignmentName}</td>
-                <td>
-                  {s.startTime} → {s.endTime}
-                </td>
-                <td>{isNaN(finalGrade) ? "-" : finalGrade}</td>
-                <td>{s.comment ?? "-"}</td>
-                <td>
-                  {s.signupId && (
-                    <button
-                      className="btn btn-danger btn-sm"
-                      onClick={() => leave(s.signupId!)}
-                    >
-                      Leave
-                    </button>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+              return (
+                <tr key={s.slotId}>
+                  <td>{s.courseName}</td>
+                  <td>{s.assignmentName}</td>
+                  <td>{s.startTime} → {s.endTime}</td>
+
+                  <td>
+                    {finalGrade === null
+                      ? "Not graded"
+                      : Math.max(0, Math.min(100, finalGrade))}
+                  </td>
+
+                  <td>
+                    {s.signupId && (
+                      <button
+                        className="btn btn-danger btn-sm"
+                        onClick={() => leave(s.signupId!)}
+                      >
+                        Leave
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
 
       {/* ========================== */}
       {/* AVAILABLE SLOTS */}

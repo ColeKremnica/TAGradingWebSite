@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import AdminNavbar from "../components/AdminNavBar"; 
+import AdminNavBar from "../components/AdminNavBar"; 
 
 export default function AdminAudit() {
   const [logs, setLogs] = useState([]);
@@ -15,7 +15,7 @@ export default function AdminAudit() {
 
   return (
       <>
-     <AdminNavbar />
+     <AdminNavBar />
     <div className="container mt-4">
          
       <h2>Audit Log</h2>

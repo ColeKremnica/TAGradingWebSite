@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import AdminNavbar from "../components/AdminNavBar"; 
+import RoleNavBar from "../components/RoleNavBar";
 
 interface Course {
   id: number;
@@ -222,7 +222,7 @@ export default function SignupPage() {
 
   return (
         <>
-      <AdminNavbar />
+      <RoleNavBar />
     <div className="container mt-4">
       <h2>Signup Sheets & Slots</h2>
 

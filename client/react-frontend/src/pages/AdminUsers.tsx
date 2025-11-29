@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import AdminNavbar from "../components/AdminNavBar"; 
+import AdminNavBar from "../components/AdminNavBar"; 
 
 export default function AdminUsers() {
   const [users, setUsers] = useState<any[]>([]);
@@ -125,7 +125,7 @@ export default function AdminUsers() {
 
   return (
     <>
-      <AdminNavbar />
+      <AdminNavBar />
 
         <div className="container mt-4">
       <h2>Manage Users</h2>

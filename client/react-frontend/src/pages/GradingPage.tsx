@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import AdminNavbar from "../components/AdminNavBar"; 
+import RoleNavBar from "../components/RoleNavBar";
 
 interface Student {
   signupId: number;
@@ -175,7 +175,7 @@ export default function GradingPage() {
 
   return (
         <>
-      <AdminNavbar />
+      <RoleNavBar />
     <div className="container mt-4">
       <h2>Grading Mode</h2>
 

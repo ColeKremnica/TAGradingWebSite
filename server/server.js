@@ -281,12 +281,26 @@ app.get("/api/open/courses", (req, res) => {
   }
 });
 
-// List sheets for a course
-app.get("/api/open/sheets/:courseId", (req, res) => {
-  const courseId = sanitizeNumber(req.params.courseId);
-  if (courseId === null) return res.status(400).json({ error: "Invalid courseId" });
+// PUBLIC: Search signup sheets by course code
+app.get("/api/open/search-sheets", (req, res) => {
+  const query = sanitizeString(req.query.q || "", 50).toLowerCase().replace(/\s+/g, "");
 
-  const sheets = db.prepare("SELECT * FROM signup_sheets WHERE courseId = ? ORDER BY assignmentName").all(courseId);
+  if (!query) return res.json([]);
+
+  const sheets = db.prepare(`
+    SELECT 
+      ss.id AS sheetId,
+      c.courseName,
+      c.termCode,
+      c.section,
+      ss.assignmentName
+    FROM signup_sheets ss
+    JOIN courses c ON c.id = ss.courseId
+    WHERE REPLACE(LOWER(c.courseName), ' ', '') LIKE '%' || ? || '%'
+       OR REPLACE(LOWER(c.termCode), ' ', '') LIKE '%' || ? || '%'
+       OR REPLACE(LOWER(c.section), ' ', '') LIKE '%' || ? || '%'
+  `).all(query, query, query);
+
   res.json(sheets);
 });
 
@@ -347,10 +361,15 @@ app.post("/api/auth/login", (req, res) => {
   });
 
   res.json({
-    loggedIn: true,
-    role: user.role,
+  loggedIn: true,
+  user: {
+    id: user.id,
+    username: user.username,
+    email: user.email,
     firstName: user.firstName,
-    lastName: user.lastName
+    lastName: user.lastName,
+    role: user.role
+  }
   });
 });
 
@@ -422,9 +441,34 @@ app.use("/api/secure", authenticateJWT);
 //------------------------
 
 
-// ------------------------------------------------------------
-// GET ALL STUDENT SLOTS (my slots + available slots)
-// ------------------------------------------------------------
+// --------------------
+// STUDENT GRADE VIEW
+// --------------------
+app.get("/api/secure/student/grades", authenticateJWT, (req, res) => {
+  const userId = req.user.id;
+
+  const rows = db.prepare(`
+    SELECT 
+      ss.assignmentName,
+      sl.startTime,
+      sl.endTime,
+      g.mark,
+      g.bonus,
+      g.penalty,
+      (g.mark + IFNULL(g.bonus,0) - IFNULL(g.penalty,0)) AS final
+    FROM signups su
+    JOIN slots sl ON sl.id = su.slotId
+    JOIN signup_sheets ss ON ss.id = sl.sheetId
+    LEFT JOIN grades g ON g.signupId = su.id
+    WHERE su.userId = ?
+    ORDER BY sl.startTime ASC
+  `).all(userId);
+
+  res.json(rows);
+});
+
+
+
 // ------------------------------------------------------------
 // GET ALL STUDENT SLOTS (my slots + available slots)
 // ------------------------------------------------------------
@@ -1034,9 +1078,15 @@ app.get("/api/secure/signups/available", (req, res) => {
   res.json(available);
 });
 
-app.post("/api/secure/signups/:slotId", (req, res) => {
+app.post("/api/secure/signups/:slotId", authenticateJWT, (req, res) => {
   const userId = req.user.id;
-  const slotId = sanitizeNumber(req.params.slotId,1,99);
+
+  // Only students are allowed to sign themselves up
+  if (req.user.role !== "student") {
+    return res.status(403).json({ error: "Only students may sign up" });
+  }
+
+  const slotId = sanitizeNumber(req.params.slotId, 1, 99);
   if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
 
   const slot = db.prepare("SELECT * FROM slots WHERE id = ?").get(slotId);
@@ -1050,14 +1100,20 @@ app.post("/api/secure/signups/:slotId", (req, res) => {
   if (sheet.notAfter && now > sheet.notAfter) return res.status(403).json({ error: "Signup closed" });
 
   // Already signed up on this sheet?
-  const exists = db.prepare("SELECT 1 FROM signups su JOIN slots s ON s.id = su.slotId WHERE su.userId = ? AND s.sheetId = ? LIMIT 1").get(userId, sheet.id);
+  const exists = db.prepare(`
+    SELECT 1 FROM signups su 
+    JOIN slots s ON s.id = su.slotId 
+    WHERE su.userId = ? AND s.sheetId = ? 
+    LIMIT 1
+  `).get(userId, sheet.id);
+
   if (exists) return res.status(400).json({ error: "Already signed up for this sheet" });
 
-  // Capacity
+  // Capacity check
   const count = db.prepare("SELECT COUNT(*) AS c FROM signups WHERE slotId = ?").get(slotId).c;
   if (count >= slot.maxMembers) return res.status(400).json({ error: "Slot full" });
 
-  // 2-hour/day
+  // Daily 2-hour limit
   const todays = db.prepare(`
     SELECT sl.startTime, sl.endTime FROM signups su
     JOIN slots sl ON sl.id = su.slotId
@@ -1066,16 +1122,25 @@ app.post("/api/secure/signups/:slotId", (req, res) => {
 
   let used = 0;
   for (const s of todays) used += (new Date(s.endTime) - new Date(s.startTime)) / 1000;
-  const newDur = (new Date(slot.endTime) - new Date(slot.startTime)) / 1000;
-  if (used + newDur > 7200) return res.status(400).json({ error: "Exceeds daily 2-hour limit" });
 
-  // Membership required
+  const newDur = (new Date(slot.endTime) - new Date(slot.startTime)) / 1000;
+  if (used + newDur > 7200) {
+    return res.status(400).json({ error: "Exceeds daily 2-hour limit" });
+  }
+
+  // Membership check
   const member = db.prepare("SELECT 1 FROM course_members WHERE courseId = ? AND userId = ?").get(sheet.courseId, userId);
   if (!member) return res.status(403).json({ error: "Not enrolled in this course" });
 
-  db.prepare("INSERT INTO signups (slotId, userId) VALUES (?, ?)").run(slotId, userId);
-  res.json({ message: "Signed up" });
+  // FINAL: Insert signup
+  try {
+    db.prepare("INSERT INTO signups (slotId, userId) VALUES (?, ?)").run(slotId, userId);
+    return res.json({ message: "Signed up" });
+  } catch (err) {
+    return res.status(400).json({ error: "Already signed up or slot full" });
+  }
 });
+
 
 app.delete("/api/secure/signups/:slotId", (req, res) => {
   const userId = req.user.id;
