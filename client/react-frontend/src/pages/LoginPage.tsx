@@ -9,43 +9,49 @@ export default function LoginPage() {
   const navigate = useNavigate();
 
   async function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
+  e.preventDefault();
+  setError("");
 
-    try {
-      const res = await fetch("http://localhost:8080/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ email, password }),
-      });
+  try {
+    const res = await fetch("http://localhost:8080/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ email, password }),
+    });
 
-      const data = await res.json();
+    const data = await res.json();
 
-      if (!res.ok) {
-        setError(data.error || "Login failed");
-        return;
-      }
-
-      //  First login (must change password)
-      if (data.mustChangePassword) {
-        sessionStorage.setItem("firstLoginUserID", data.userID);
-        navigate("/first-login");
-        return;
-      }
-
-      // SAVE FULL USER OBJECT (CRITICAL FIX)
-      localStorage.setItem("user", JSON.stringify(data.user));
-
-      // Redirect by role
-      if (data.user.role === "admin") navigate("/admin/users");
-      else if (data.user.role === "ta") navigate("/ta");
-      else navigate("/student");
-
-    } catch (err) {
-      setError("Server unreachable");
+    if (!res.ok) {
+      setError(data.error || "Login failed");
+      return;
     }
+
+    // FIRST LOGIN
+    if (data.mustChangePassword) {
+      sessionStorage.setItem("firstLoginUserID", data.userID);
+      navigate("/first-login");
+      return;
+    }
+
+    // ALWAYS GET REAL ROLE FROM BACKEND COOKIE
+    const meRes = await fetch("http://localhost:8080/api/auth/me", {
+      credentials: "include",
+    });
+    const me = await meRes.json();
+
+    sessionStorage.setItem("role", me.role);
+
+    // REDIRECT BY ROLE
+    if (me.role === "admin") navigate("/admin/users");
+    else if (me.role === "ta") navigate("/courses"); 
+    else navigate("/student");
+
+  } catch (err) {
+    setError("Server unreachable");
   }
+}
+
 
   return (
     <div className="container mt-5" style={{ maxWidth: "400px" }}>

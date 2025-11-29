@@ -14,10 +14,6 @@ import RequireTAorAdmin from './components/RequireRole';
 import GradingSelectPage from './pages/GradingSelectPage';
 import StudentDashboard from './pages/StudentDashboard';
 import RequireStudent from './components/RequireStudent';
-//import StudentCoursesPage from './pages/StudentCoursesPage';
-//import StudentGradesPage from './pages/StudentGradesPage';
-//import StudentSlotPage from './pages/StudentSlotsPage';
-//import StudentBrowsePage from './pages/StudentBrowsePage';
 import StartPage from './pages/StartPage';
 
 

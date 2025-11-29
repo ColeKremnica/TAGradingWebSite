@@ -9,6 +9,15 @@ export default function AdminNavbar() {
       : "nav-link";
   }
 
+  async function handleLogout() {
+    await fetch("http://localhost:8080/api/auth/logout", {
+        method: "POST",
+        credentials: "include"
+        });
+        sessionStorage.clear();
+        window.location.href = "/";
+    }
+
   return (
     <>
       {/* MAIN NAVBAR */}
@@ -23,6 +32,16 @@ export default function AdminNavbar() {
             <i className="bi bi-speedometer2"></i>
             Admin Dashboard
           </Link>
+
+          <li className="nav-item ms-auto">
+            <button
+                className="btn btn-outline-light btn-sm"
+                onClick={handleLogout}
+            >
+                <i className="bi bi-box-arrow-right me-1"></i>
+                Logout
+            </button>
+           </li>
 
           <button
             className="navbar-toggler"

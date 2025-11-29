@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 
-
 interface Slot {
   signupId?: number;
   slotId: number;
@@ -16,13 +15,26 @@ interface Slot {
   comment?: string;
 }
 
-
-
 export default function StudentDashboard() {
   const [mySlots, setMySlots] = useState<Slot[]>([]);
   const [availableSlots, setAvailableSlots] = useState<Slot[]>([]);
   const [message, setMessage] = useState("");
 
+  // -----------------------------
+  // LOGOUT HANDLER
+  // -----------------------------
+  async function handleLogout() {
+    await fetch("http://localhost:8080/api/auth/logout", {
+      method: "POST",
+      credentials: "include"
+    });
+    sessionStorage.clear();
+    window.location.href = "/";
+  }
+
+  // -----------------------------
+  // LOAD DATA
+  // -----------------------------
   async function loadData() {
     const res = await fetch("http://localhost:8080/api/secure/student/slots", {
       credentials: "include",
@@ -32,7 +44,7 @@ export default function StudentDashboard() {
 
     if (res.ok) {
       setMySlots(data.mySlots);
-      setAvailableSlots(data.availableSlots); 
+      setAvailableSlots(data.availableSlots);
     } else {
       setMessage(data.error);
     }
@@ -42,10 +54,6 @@ export default function StudentDashboard() {
     loadData();
   }, []);
 
-  
-
-
-
   async function signup(slotId: number) {
     const res = await fetch(
       `http://localhost:8080/api/secure/student/signup/${slotId}`,
@@ -54,13 +62,10 @@ export default function StudentDashboard() {
         credentials: "include",
       }
     );
-      const data = await res.json();
-    console.log("SIGNUP RESPONSE:", data);   // ← ADD THIS
+    const data = await res.json();
     setMessage(data.message || data.error);
 
-    if (res.ok) {
-      await loadData();
-    }
+    if (res.ok) loadData();
   }
 
   async function leave(signupId: number) {
@@ -75,14 +80,19 @@ export default function StudentDashboard() {
     const data = await res.json();
     setMessage(data.message || data.error);
 
-     if (res.ok) {
-      await loadData();
-    }
+    if (res.ok) loadData();
   }
 
   return (
     <div className="container mt-4">
-      <h2>Student Dashboard</h2>
+      {/* HEADER WITH LOGOUT BUTTON */}
+      <div className="d-flex justify-content-between align-items-center">
+        <h2>Student Dashboard</h2>
+        <button className="btn btn-outline-danger btn-sm" onClick={handleLogout}>
+          <i className="bi bi-box-arrow-right me-1"></i>
+          Logout
+        </button>
+      </div>
 
       {message && <div className="alert alert-info mt-3">{message}</div>}
 
@@ -90,51 +100,51 @@ export default function StudentDashboard() {
       {/* MY SLOTS */}
       {/* ========================== */}
       <h4 className="mt-4">Your Signed-Up Slots</h4>
-        <table className="table table-striped mt-2">
-          <thead>
-            <tr>
-              <th>Course</th>
-              <th>Assignment</th>
-              <th>Time</th>
-              <th>Final Grade</th>
-              <th></th>
-            </tr>
-          </thead>
+      <table className="table table-striped mt-2">
+        <thead>
+          <tr>
+            <th>Course</th>
+            <th>Assignment</th>
+            <th>Time</th>
+            <th>Final Grade</th>
+            <th></th>
+          </tr>
+        </thead>
 
-          <tbody>
-            {mySlots.map((s) => {
-              const finalGrade =
-                s.mark == null
-                  ? null
-                  : (s.mark + (s.bonus ?? 0) - (s.penalty ?? 0));
+        <tbody>
+          {mySlots.map((s) => {
+            const finalGrade =
+              s.mark == null
+                ? null
+                : s.mark + (s.bonus ?? 0) - (s.penalty ?? 0);
 
-              return (
-                <tr key={s.slotId}>
-                  <td>{s.courseName}</td>
-                  <td>{s.assignmentName}</td>
-                  <td>{s.startTime} → {s.endTime}</td>
+            return (
+              <tr key={s.slotId}>
+                <td>{s.courseName}</td>
+                <td>{s.assignmentName}</td>
+                <td>{s.startTime} → {s.endTime}</td>
 
-                  <td>
-                    {finalGrade === null
-                      ? "Not graded"
-                      : Math.max(0, Math.min(100, finalGrade))}
-                  </td>
+                <td>
+                  {finalGrade === null
+                    ? "Not graded"
+                    : Math.max(0, Math.min(100, finalGrade))}
+                </td>
 
-                  <td>
-                    {s.signupId && (
-                      <button
-                        className="btn btn-danger btn-sm"
-                        onClick={() => leave(s.signupId!)}
-                      >
-                        Leave
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                <td>
+                  {s.signupId && (
+                    <button
+                      className="btn btn-danger btn-sm"
+                      onClick={() => leave(s.signupId!)}
+                    >
+                      Leave
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
 
       {/* ========================== */}
       {/* AVAILABLE SLOTS */}
@@ -156,12 +166,8 @@ export default function StudentDashboard() {
             <tr key={s.slotId}>
               <td>{s.courseName}</td>
               <td>{s.assignmentName}</td>
-              <td>
-                {s.startTime} → {s.endTime}
-              </td>
-              <td>
-                {s.members}/{s.maxMembers}
-              </td>
+              <td>{s.startTime} → {s.endTime}</td>
+              <td>{s.members}/{s.maxMembers}</td>
               <td>
                 <button
                   className="btn btn-success btn-sm"

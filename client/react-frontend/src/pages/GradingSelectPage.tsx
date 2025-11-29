@@ -30,9 +30,9 @@ export default function GradingSelectPage() {
   const [slots, setSlots] = useState<Slot[]>([]);
   const [message, setMessage] = useState("");
 
-  // -----------------------------
+  // --------------------------------------------------------
   // Load courses
-  // -----------------------------
+  // --------------------------------------------------------
   async function loadCourses() {
     const res = await fetch("http://localhost:8080/api/open/courses");
     const data = await res.json();
@@ -43,180 +43,210 @@ export default function GradingSelectPage() {
     loadCourses();
   }, []);
 
-  // -----------------------------
-  // Load sheets for selected course
-  // -----------------------------
+  // --------------------------------------------------------
+  // Load sheets for course (secure)
+  // --------------------------------------------------------
   async function loadSheets(courseId: number) {
-    const res = await fetch(`http://localhost:8080/api/open/sheets/${courseId}`);
+    const res = await fetch(
+      `http://localhost:8080/api/secure/courses/${courseId}/sheets`,
+      { credentials: "include" }
+    );
+
     const data = await res.json();
-    setSheets(data);
+
+    if (!res.ok) {
+      setMessage(data.error);
+    } else {
+      setSheets(data);
+    }
   }
 
-  // -----------------------------
-  // Load slots for selected sheet
-  // -----------------------------
+  // --------------------------------------------------------
+  // Load slots for a sheet (secure)
+  // --------------------------------------------------------
   async function loadSlots(sheetId: number) {
     const res = await fetch(
-      `http://localhost:8080/api/open/sheets/${sheetId}/slots`
+      `http://localhost:8080/api/secure/sheets/${sheetId}/slots`,
+      { credentials: "include" }
     );
+
     const data = await res.json();
-    setSlots(data);
+
+    if (!res.ok) {
+      setMessage(data.error);
+    } else {
+      setSlots(data);
+    }
   }
 
+  // --------------------------------------------------------
+  // UI Render
+  // --------------------------------------------------------
   return (
-        <>
+    <>
       <RoleNavBar />
-    <div className="container mt-4">
 
-      <h2>Start Grading</h2>
-      {message && <div className="alert alert-info">{message}</div>}
+      <div className="container mt-4">
+        <h2>Start Grading</h2>
+        {message && <div className="alert alert-info">{message}</div>}
 
-      {/* ---------------------- */}
-      {/* COURSE SELECTION       */}
-      {/* ---------------------- */}
+        {/* --------------------------------------------------------
+            COURSE SELECTION
+        -------------------------------------------------------- */}
+        {!selectedCourse && (
+          <>
+            <h4 className="mt-4">Select Course</h4>
 
-      {!selectedCourse && (
-        <>
-          <h4 className="mt-4">Select Course</h4>
-          <table className="table table-striped mt-2">
-            <thead>
-              <tr>
-                <th>Term</th>
-                <th>Name</th>
-                <th>Section</th>
-                <th></th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {courses.map((c) => (
-                <tr key={c.id}>
-                  <td>{c.termCode}</td>
-                  <td>{c.courseName}</td>
-                  <td>{c.section}</td>
-                  <td>
-                    <button
-                      className="btn btn-primary btn-sm"
-                      onClick={() => {
-                        setSelectedCourse(c);
-                        loadSheets(c.id);
-                      }}
-                    >
-                      Select
-                    </button>
-                  </td>
+            <table className="table table-striped mt-2">
+              <thead>
+                <tr>
+                  <th>Term</th>
+                  <th>Name</th>
+                  <th>Section</th>
+                  <th></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
+              </thead>
 
-      {/* ---------------------- */}
-      {/* SHEET SELECTION        */}
-      {/* ---------------------- */}
+              <tbody>
+                {courses.map((c) => (
+                  <tr key={c.id}>
+                    <td>{c.termCode}</td>
+                    <td>{c.courseName}</td>
+                    <td>{c.section}</td>
+                    <td>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          setSelectedCourse(c);
+                          setSelectedSheet(null);
+                          loadSheets(c.id);
+                        }}
+                      >
+                        Select
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
 
-      {selectedCourse && !selectedSheet && (
-        <div className="mt-5">
-          <h4>
-            Sheets for {selectedCourse.courseName} ({selectedCourse.section})
-          </h4>
+        {/* --------------------------------------------------------
+            SHEET SELECTION
+        -------------------------------------------------------- */}
+        {selectedCourse && !selectedSheet && (
+          <div className="mt-5">
+            <h4>
+              Sheets for {selectedCourse.courseName} ({selectedCourse.section})
+            </h4>
 
-          <button
-            className="btn btn-secondary mb-3"
-            onClick={() => setSelectedCourse(null)}
-          >
-            ← Back to Courses
-          </button>
+            <button
+              className="btn btn-secondary mb-3"
+              onClick={() => {
+                setSelectedCourse(null);
+                setSheets([]);
+              }}
+            >
+              ← Back to Courses
+            </button>
 
-          <table className="table table-striped mt-2">
-            <thead>
-              <tr>
-                <th>Assignment</th>
-                <th></th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {sheets.map((s) => (
-                <tr key={s.id}>
-                  <td>{s.assignmentName}</td>
-                  <td>
-                    <button
-                      className="btn btn-primary btn-sm"
-                      onClick={() => {
-                        setSelectedSheet(s);
-                        loadSlots(s.id);
-                      }}
-                    >
-                      Select
-                    </button>
-                  </td>
+            <table className="table table-striped mt-2">
+              <thead>
+                <tr>
+                  <th>Assignment</th>
+                  <th></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
 
-      {/* ---------------------- */}
-      {/* SLOT SELECTION         */}
-      {/* ---------------------- */}
+              <tbody>
+                {sheets.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.assignmentName}</td>
+                    <td>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          setSelectedSheet(s);
+                          loadSlots(s.id);
+                        }}
+                      >
+                        Select
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
 
-      {selectedCourse && selectedSheet && (
-        <div className="mt-5">
-          <h4>Slots for {selectedSheet.assignmentName}</h4>
+            {sheets.length === 0 && (
+              <p className="text-muted">No signup sheets created yet.</p>
+            )}
+          </div>
+        )}
 
-          <button
-            className="btn btn-secondary mb-3 me-2"
-            onClick={() => setSelectedSheet(null)}
-          >
-            ← Back to Sheets
-          </button>
+        {/* --------------------------------------------------------
+            SLOT SELECTION
+        -------------------------------------------------------- */}
+        {selectedCourse && selectedSheet && (
+          <div className="mt-5">
+            <h4>Slots for {selectedSheet.assignmentName}</h4>
 
-          <button
-            className="btn btn-secondary mb-3"
-            onClick={() => {
-              setSelectedSheet(null);
-              setSelectedCourse(null);
-            }}
-          >
-            ← Back to Courses
-          </button>
+            <button
+              className="btn btn-secondary mb-3 me-2"
+              onClick={() => {
+                setSelectedSheet(null);
+                setSlots([]);
+              }}
+            >
+              ← Back to Sheets
+            </button>
 
-          <table className="table table-striped mt-2">
-            <thead>
-              <tr>
-                <th>Start</th>
-                <th>End</th>
-                <th></th>
-              </tr>
-            </thead>
+            <button
+              className="btn btn-secondary mb-3"
+              onClick={() => {
+                setSelectedSheet(null);
+                setSelectedCourse(null);
+                setSlots([]);
+                setSheets([]);
+              }}
+            >
+              ← Back to Courses
+            </button>
 
-            <tbody>
-              {slots.map((sl) => (
-                <tr key={sl.id}>
-                  <td>{sl.startTime}</td>
-                  <td>{sl.endTime}</td>
-                  <td>
-                    <Link
-                      to={`/grading/${sl.id}`}
-                      className="btn btn-success btn-sm"
-                    >
-                      Grade This Slot →
-                    </Link>
-                  </td>
+            <table className="table table-striped mt-2">
+              <thead>
+                <tr>
+                  <th>Start</th>
+                  <th>End</th>
+                  <th></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
 
-          {slots.length === 0 && (
-            <p className="text-muted">No slots created for this sheet.</p>
-          )}
-        </div>
-      )}
-    </div>
+              <tbody>
+                {slots.map((sl) => (
+                  <tr key={sl.id}>
+                    <td>{sl.startTime}</td>
+                    <td>{sl.endTime}</td>
+                    <td>
+                      <Link
+                        to={`/grading/${sl.id}`}
+                        className="btn btn-success btn-sm"
+                      >
+                        Grade This Slot →
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {slots.length === 0 && (
+              <p className="text-muted">No slots created for this sheet.</p>
+            )}
+          </div>
+        )}
+      </div>
     </>
   );
 }
