@@ -166,6 +166,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
 // --------------------
 // Helpers: sanitization
 // --------------------
+// for strings
 function sanitizeString(str, maxLen = 200) {
   if (typeof str !== "string") return "";
   let cleaned = str.replace(/<[^>]*>?/gm, "");
@@ -174,6 +175,7 @@ function sanitizeString(str, maxLen = 200) {
   // Enforce length limit
   return cleaned.substring(0, maxLen).trim();
 }
+// for numbers
 function sanitizeNumber(n, min, max) {
   if (n === null || n === undefined) return null;
   const v = Number(n);
@@ -200,6 +202,8 @@ function sanitizeOptionalString(value, max = 800) {
 // --------------------
 // JWT middleware
 // --------------------
+
+// Reads auth cookie, verifies token, attaches user identity to req.
 function authenticateJWT(req, res, next) {
   const token = req.cookies.authToken;
 
@@ -214,7 +218,7 @@ function authenticateJWT(req, res, next) {
     next();
   });
 }
-
+// Ensures a user has a particular role (admin, ta, etc.)
 function requireRole(role) {
   return (req, res, next) => {
     if (!req.user) return res.status(401).json({ error: "Not authenticated" });
@@ -222,7 +226,7 @@ function requireRole(role) {
     next();
   };
 }
-
+// Allows both admin + TA
 function requireAdminOrTA(req, res, next) {
   if (!req.user) return res.status(401).json({ error: "Not authenticated" });
   if (req.user.role !== "admin" && req.user.role !== "ta") {
@@ -230,7 +234,7 @@ function requireAdminOrTA(req, res, next) {
   }
   next();
 }
-
+// Validates slot duration (0 < duration ≤ 240 mins)
 function validateSlotHours(startTime, endTime) {
   const start = new Date(startTime);
   const end = new Date(endTime);
@@ -255,8 +259,9 @@ function validateSlotHours(startTime, endTime) {
 // --------------------
 // PUBLIC (open) endpoints
 // --------------------
+// Anyone can see courses, sheets, and slot availability.
 
-// Search courses (optional filters)
+// Search all courses 
 app.get("/api/open/courses", (req, res) => {
   const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
   const section = sanitizeNumber(Number(req.query.section), 1, 99);
@@ -281,7 +286,7 @@ app.get("/api/open/courses", (req, res) => {
   }
 });
 
-// PUBLIC: Search signup sheets by course code
+// Search signup sheets by course code
 app.get("/api/open/search-sheets", (req, res) => {
   const query = sanitizeString(req.query.q || "", 50).toLowerCase().replace(/\s+/g, "");
 
@@ -304,13 +309,52 @@ app.get("/api/open/search-sheets", (req, res) => {
   res.json(sheets);
 });
 
-// List slots for a sheet
+// Public: Get slots for a sheet 
 app.get("/api/open/sheets/:sheetId/slots", (req, res) => {
-  const sheetId = sanitizeNumber(req.params.sheetId);
+  const sheetId = sanitizeNumber(req.params.sheetId, 1, Infinity);
   if (sheetId === null) return res.status(400).json({ error: "Invalid sheetId" });
 
-  const slots = db.prepare("SELECT * FROM slots WHERE sheetId = ? ORDER BY startTime").all(sheetId);
-  res.json(slots);
+  // Get sheet info (with open/close times)
+  const sheet = db.prepare(`
+    SELECT ss.*, c.courseName, c.termCode, c.section
+    FROM signup_sheets ss
+    JOIN courses c ON c.id = ss.courseId
+    WHERE ss.id = ?
+  `).get(sheetId);
+
+  if (!sheet) return res.status(404).json({ error: "Sheet not found" });
+
+  // Get slots
+  const slots = db.prepare(`
+    SELECT id, startTime, endTime, maxMembers
+    FROM slots
+    WHERE sheetId = ?
+    ORDER BY startTime ASC
+  `).all(sheetId);
+
+  // Add used count to each slot
+  for (const sl of slots) {
+    const used = db.prepare(`
+      SELECT COUNT(*) AS c
+      FROM signups
+      WHERE slotId = ?
+    `).get(sl.id).c;
+
+    sl.used = used;
+  }
+
+  res.json({
+    sheet: {
+      sheetId: sheet.id,
+      assignmentName: sheet.assignmentName,
+      courseName: sheet.courseName,
+      termCode: sheet.termCode,
+      section: sheet.section,
+      notBefore: sheet.notBefore,
+      notAfter: sheet.notAfter,
+    },
+    slots
+  });
 });
 
 // --------------------
@@ -421,6 +465,7 @@ app.post("/api/auth/logout", (req, res) => {
 
   return res.json({ message: "Logged out" });
 });
+
 // verifies the user (admin,ta,student)
 app.get("/api/auth/me", authenticateJWT, (req, res) => {
   const user = db.prepare("SELECT email FROM users WHERE id = ?").get(req.user.id);
@@ -433,8 +478,6 @@ app.get("/api/auth/me", authenticateJWT, (req, res) => {
 });
 });
 
-
-
 // --------------------
 // Secure endpoints require JWT
 // --------------------
@@ -444,10 +487,7 @@ app.use("/api/secure", authenticateJWT);
 // Student endpoints
 //------------------------
 
-
-// --------------------
 // STUDENT GRADE VIEW
-// --------------------
 app.get("/api/secure/student/grades", authenticateJWT, (req, res) => {
   const userId = req.user.id;
 
@@ -471,18 +511,13 @@ app.get("/api/secure/student/grades", authenticateJWT, (req, res) => {
   res.json(rows);
 });
 
-
-
-// ------------------------------------------------------------
 // GET ALL STUDENT SLOTS (my slots + available slots)
-// ------------------------------------------------------------
 app.get("/api/secure/student/slots", authenticateJWT, (req, res) => {
   const userId = req.user.id;
   const now = Date.now();
 
-  // ------------------------------
-  // 1. Slots the student is signed up for
-  // ------------------------------
+  
+  //  Slots the student is signed up for
   const mySlotsRaw = db.prepare(`
     SELECT 
       su.id AS signupId,
@@ -514,9 +549,8 @@ app.get("/api/secure/student/slots", authenticateJWT, (req, res) => {
     return { ...s, members: count };
   });
 
-  // ------------------------------
-  // 2. All available slots for browsing
-  // ------------------------------
+
+  // All available slots for browsing
   const availableRaw = db.prepare(`
     SELECT 
       sl.id AS slotId,
@@ -554,9 +588,8 @@ app.get("/api/secure/student/slots", authenticateJWT, (req, res) => {
 });
 
 
-// ------------------------------------------------------------
+
 // SIGN UP FOR A SLOT
-// ------------------------------------------------------------
 app.post("/api/secure/student/signup/:slotId", authenticateJWT, (req, res) => {
   const userId = req.user.id;
   const slotId = Number(req.params.slotId);
@@ -612,9 +645,8 @@ app.post("/api/secure/student/signup/:slotId", authenticateJWT, (req, res) => {
 });
 
 
-// ------------------------------------------------------------
+
 // LEAVE A SLOT
-// ------------------------------------------------------------
 app.delete("/api/secure/student/leave/:signupId", authenticateJWT, (req, res) => {
   const userId = req.user.id;
   const signupId = Number(req.params.signupId);
@@ -640,11 +672,10 @@ app.delete("/api/secure/student/leave/:signupId", authenticateJWT, (req, res) =>
 });
 
 
-
-
 //-------------------
 // ta-admin endpoints
 //-------------------
+
 // Create course (admin or ta)
 app.post("/api/secure/courses", requireAdminOrTA, (req, res) => {
   const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
@@ -722,9 +753,8 @@ app.delete("/api/secure/courses/:courseId", requireAdminOrTA, (req, res) => {
 });
 
 
-
 // --------------------
-// COURSE MEMBERS (add/remove users to course) - admin or TA
+// COURSE MEMBERS  admin or TA
 // --------------------
 
 // Add member to course (admin or TA)
@@ -790,9 +820,8 @@ app.delete("/api/secure/courses/:courseId/members/:userId", requireAdminOrTA, (r
   res.json({ message: "Member removed" });
 });
 
-// ---------------------------
-// GET course members (admin or TA)
-// ---------------------------
+
+// GET course members admin or TA
 app.get("/api/secure/courses/:courseId/members", requireAdminOrTA, (req, res) => {
   const courseId = sanitizeNumber(req.params.courseId);
   if (courseId === null)
@@ -809,9 +838,8 @@ app.get("/api/secure/courses/:courseId/members", requireAdminOrTA, (req, res) =>
   res.json(rows);
 });
 
-// ---------------------------
-// BULK CSV UPLOAD (admin or TA)
-// ---------------------------
+
+// BULK CSV UPLOAD admin or TA
 app.post("/api/secure/courses/:courseId/members/bulk", requireAdminOrTA, (req, res) => {
   const courseId = sanitizeNumber(req.params.courseId);
   
@@ -884,9 +912,10 @@ app.post("/api/secure/courses/:courseId/members/bulk", requireAdminOrTA, (req, r
 });
 
 // ------------------------------------------------------
-//  SIGNUP SHEETS (Admin + TA)
+//  SIGNUP SHEETS Admin + TA
 // ------------------------------------------------------
 
+// List all sheets for a course
 app.get("/api/secure/courses/:courseId/sheets", requireAdminOrTA, (req, res) => {
   const courseId = sanitizeNumber(req.params.courseId, 1, 99);
   if (courseId === null) return res.status(400).json({ error: "Invalid courseId" });
@@ -901,6 +930,7 @@ app.get("/api/secure/courses/:courseId/sheets", requireAdminOrTA, (req, res) => 
   return res.json(sheets);
 });
 
+// Create new sheet with open/close time
 app.post("/api/secure/courses/:courseId/sheets", requireAdminOrTA, (req, res) => {
   const courseId = sanitizeNumber(req.params.courseId, 1, 99);
   const assignmentName = sanitizeString(req.body.assignmentName, 200);
@@ -930,7 +960,7 @@ app.post("/api/secure/courses/:courseId/sheets", requireAdminOrTA, (req, res) =>
   res.json({ message: "Signup sheet created" });
 });
 
-
+// Delete sheet
 app.delete("/api/secure/sheets/:sheetId", requireAdminOrTA, (req, res) => {
   const sheetId = sanitizeNumber(req.params.sheetId, 1, 99);
   if (sheetId === null) return res.status(400).json({ error: "Invalid sheetId" });
@@ -957,7 +987,7 @@ app.delete("/api/secure/sheets/:sheetId", requireAdminOrTA, (req, res) => {
 //  SLOTS (Admin + TA)
 // ------------------------------------------------------
 
-
+// List slots inside a sheet
 app.get("/api/secure/sheets/:sheetId/slots", requireAdminOrTA, (req, res) => {
   const sheetId = sanitizeNumber(req.params.sheetId, 1, 99);
   if (sheetId === null) return res.status(400).json({ error: "Invalid sheetId" });
@@ -972,6 +1002,7 @@ app.get("/api/secure/sheets/:sheetId/slots", requireAdminOrTA, (req, res) => {
   res.json(slots);
 });
 
+// Create new slot
 app.post("/api/secure/sheets/:sheetId/slots", requireAdminOrTA, (req, res) => {
   const sheetId = sanitizeNumber(req.params.sheetId, 1, 99);
   const startTime = sanitizeString(req.body.startTime, 50);
@@ -1005,7 +1036,7 @@ app.post("/api/secure/sheets/:sheetId/slots", requireAdminOrTA, (req, res) => {
   res.json({ message: "Slot created" });
 });
 
-
+// Update existing slot
 app.put("/api/secure/slots/:slotId", requireAdminOrTA, (req, res) => {
   const slotId = sanitizeNumber(req.params.slotId);
   if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
@@ -1017,10 +1048,22 @@ app.put("/api/secure/slots/:slotId", requireAdminOrTA, (req, res) => {
   const endTime = req.body.endTime || slot.endTime;
   const maxMembers = req.body.maxMembers ?? slot.maxMembers;
 
+  // Validate time range
   const err = validateSlotHours(startTime, endTime);
   if (err) return res.status(400).json({ error: err });
 
-  // Check overlaps (exclude current slot)
+  // cannot reduce below current signups
+  const signupCount = db
+    .prepare("SELECT COUNT(*) AS c FROM signups WHERE slotId = ?")
+    .get(slotId).c;
+
+  if (maxMembers < signupCount) {
+    return res.status(400).json({
+      error: `Cannot reduce capacity below current signups (${signupCount}).`,
+    });
+  }
+
+  // Check for overlapping slots (excluding this one)
   const overlap = db.prepare(`
     SELECT 1 FROM slots
     WHERE sheetId = ?
@@ -1031,8 +1074,9 @@ app.put("/api/secure/slots/:slotId", requireAdminOrTA, (req, res) => {
 
   if (overlap) return res.status(400).json({ error: "Edited slot overlaps existing slot" });
 
+  // Perform update
   db.prepare(`
-    UPDATE slots 
+    UPDATE slots
     SET startTime = ?, endTime = ?, maxMembers = ?
     WHERE id = ?
   `).run(startTime, endTime, maxMembers, slotId);
@@ -1040,26 +1084,39 @@ app.put("/api/secure/slots/:slotId", requireAdminOrTA, (req, res) => {
   res.json({ message: "Slot updated" });
 });
 
-
+// Delete slot
 app.delete("/api/secure/slots/:slotId", requireAdminOrTA, (req, res) => {
   const slotId = sanitizeNumber(req.params.slotId);
-  if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
+  if (slotId === null)
+    return res.status(400).json({ error: "Invalid slotId" });
 
-  const used = db.prepare("SELECT 1 FROM signups WHERE slotId = ? LIMIT 1").get(slotId);
-  if (used) return res.status(400).json({ error: "Cannot delete slot with signups" });
+  // Prevent deleting slots with signups
+  const used = db.prepare(
+    "SELECT 1 FROM signups WHERE slotId = ? LIMIT 1"
+  ).get(slotId);
 
+  if (used)
+    return res.status(400).json({
+      error: "Cannot delete slot with signups",
+    });
+
+  // Perform delete
   const info = db.prepare("DELETE FROM slots WHERE id = ?").run(slotId);
+
   if (info.changes === 0)
     return res.status(404).json({ error: "Slot not found" });
 
-  res.json({ message: "Slot deleted" });
+  return res.json({ message: "Slot deleted" });
 });
+
 
 
 
 // --------------------
 // STUDENT SIGNUPS
 // --------------------
+
+// gets students signups
 app.get("/api/secure/signups/mine", (req, res) => {
   const userId = req.user.id;
 
@@ -1076,6 +1133,7 @@ app.get("/api/secure/signups/mine", (req, res) => {
   res.json(rows);
 });
 
+// gets signups avalible to a student
 app.get("/api/secure/signups/available", (req, res) => {
   const userId = req.user.id;
   const now = new Date().toISOString();
@@ -1135,10 +1193,12 @@ app.get("/api/secure/signups/available", (req, res) => {
   res.json(available);
 });
 
+
+// signs up a student to a slot
 app.post("/api/secure/signups/:slotId", authenticateJWT, (req, res) => {
   const userId = req.user.id;
 
-  // Only students are allowed to sign themselves up
+  //  Only students can sign up
   if (req.user.role !== "student") {
     return res.status(403).json({ error: "Only students may sign up" });
   }
@@ -1152,68 +1212,85 @@ app.post("/api/secure/signups/:slotId", authenticateJWT, (req, res) => {
   const sheet = db.prepare("SELECT * FROM signup_sheets WHERE id = ?").get(slot.sheetId);
   if (!sheet) return res.status(404).json({ error: "Sheet not found" });
 
-  const now = new Date().toISOString();
-  if (sheet.notBefore && now < sheet.notBefore) return res.status(403).json({ error: "Signup not open yet" });
-  if (sheet.notAfter && now > sheet.notAfter) return res.status(403).json({ error: "Signup closed" });
+  // must be at least 1 hour before slot start
+  const now = new Date();
+  const slotStart = new Date(slot.startTime);
+  const oneHourFromNow = new Date(now.getTime() + 60 * 60 * 1000);
 
-  // Already signed up on this sheet?
+  if (slotStart < oneHourFromNow) {
+    return res.status(400).json({ error: "Cannot sign up within 1 hour of slot start time" });
+  }
+
+  // Sheet date window
+  const nowISO = now.toISOString();
+  if (sheet.notBefore && nowISO < sheet.notBefore) {
+    return res.status(403).json({ error: "Signup not open yet" });
+  }
+  if (sheet.notAfter && nowISO > sheet.notAfter) {
+    return res.status(403).json({ error: "Signup closed" });
+  }
+
+  // cannot sign up twice
   const exists = db.prepare(`
     SELECT 1 FROM signups su 
     JOIN slots s ON s.id = su.slotId 
-    WHERE su.userId = ? AND s.sheetId = ? 
+    WHERE su.userId = ? AND s.sheetId = ?
     LIMIT 1
   `).get(userId, sheet.id);
 
   if (exists) return res.status(400).json({ error: "Already signed up for this sheet" });
 
-  // Capacity check
-  const count = db.prepare("SELECT COUNT(*) AS c FROM signups WHERE slotId = ?").get(slotId).c;
-  if (count >= slot.maxMembers) return res.status(400).json({ error: "Slot full" });
+  //check slot full
+  const count = db.prepare("SELECT COUNT(*) AS c FROM signups WHERE slotId = ?")
+                  .get(slotId).c;
 
-  // Daily 2-hour limit
-  const todays = db.prepare(`
-    SELECT sl.startTime, sl.endTime FROM signups su
-    JOIN slots sl ON sl.id = su.slotId
-    WHERE su.userId = ? AND DATE(sl.startTime) = DATE(?)
-  `).all(userId, slot.startTime);
-
-  let used = 0;
-  for (const s of todays) used += (new Date(s.endTime) - new Date(s.startTime)) / 1000;
-
-  const newDur = (new Date(slot.endTime) - new Date(slot.startTime)) / 1000;
-  if (used + newDur > 7200) {
-    return res.status(400).json({ error: "Exceeds daily 2-hour limit" });
+  if (count >= slot.maxMembers) {
+    return res.status(400).json({ error: "Slot full" });
   }
 
-  // Membership check
-  const member = db.prepare("SELECT 1 FROM course_members WHERE courseId = ? AND userId = ?").get(sheet.courseId, userId);
-  if (!member) return res.status(403).json({ error: "Not enrolled in this course" });
 
-  // FINAL: Insert signup
+  //signup member count increases automatically
   try {
     db.prepare("INSERT INTO signups (slotId, userId) VALUES (?, ?)").run(slotId, userId);
-    return res.json({ message: "Signed up" });
+    return res.json({ message: "Signed up successfully" });
   } catch (err) {
-    return res.status(400).json({ error: "Already signed up or slot full" });
+    return res.status(400).json({ error: "Signup failed" });
   }
 });
 
-
-app.delete("/api/secure/signups/:slotId", (req, res) => {
+// removes a student to a slot
+app.delete("/api/secure/signups/:slotId", authenticateJWT, (req, res) => {
   const userId = req.user.id;
-  const slotId = sanitizeNumber(req.params.slotId,1,99);
+  const slotId = sanitizeNumber(req.params.slotId, 1, 99);
   if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
 
-  const signup = db.prepare("SELECT * FROM signups WHERE slotId = ? AND userId = ?").get(slotId, userId);
+  const slot = db.prepare("SELECT * FROM slots WHERE id = ?").get(slotId);
+  if (!slot) return res.status(404).json({ error: "Slot not found" });
+
+  const signup = db.prepare(`
+    SELECT * FROM signups 
+    WHERE slotId = ? AND userId = ?
+  `).get(slotId, userId);
+
   if (!signup) return res.status(404).json({ error: "Not signed up for this slot" });
 
+  // leaving must be 2 hours or more before slot start
+  const now = new Date();
+  const slotStart = new Date(slot.startTime);
+  const twoHoursFromNow = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+
+  if (slotStart < twoHoursFromNow) {
+    return res.status(400).json({ error: "Cannot leave within 2 hours of slot start time" });
+  }
+
+  // delete signup → member count decreases automatically
   db.prepare("DELETE FROM signups WHERE id = ?").run(signup.id);
-  res.json({ message: "Signup withdrawn" });
+
+  res.json({ message: "Successfully left slot" });
 });
 
-// ---------------------------
-// GET SLOTS FOR A SHEET  (TA/Admin only)
-// ---------------------------
+
+// GET SLOTS FOR A SHEET  TA/Admin only
 app.get("/api/secure/sheets/:sheetId/slots", requireAdminOrTA, (req, res) => {
   const sheetId = sanitizeNumber(req.params.sheetId, 1, 99);
   if (sheetId === null) return res.status(400).json({ error: "Invalid sheetId" });
@@ -1229,9 +1306,10 @@ app.get("/api/secure/sheets/:sheetId/slots", requireAdminOrTA, (req, res) => {
 });
 
 // --------------------
-// GRADING (TA global can grade any course)
+// GRADING Admin Or TA
 // --------------------
 
+// View students in a slot & their current grades
 app.get("/api/secure/grades/:slotId/current", requireAdminOrTA, (req, res) => {
   const slotId = sanitizeNumber(req.params.slotId, 1, 99);
   if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
@@ -1262,9 +1340,7 @@ app.get("/api/secure/grades/:slotId/current", requireAdminOrTA, (req, res) => {
 });
 
 
-// --------------------
-// Previous Slot
-// --------------------
+// Navigate to previous slot
 app.get("/api/secure/grading/:slotId/prev", requireAdminOrTA, (req, res) => {
   const slotId = sanitizeNumber(req.params.slotId, 1, 99);
   if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
@@ -1292,9 +1368,7 @@ app.get("/api/secure/grading/:slotId/prev", requireAdminOrTA, (req, res) => {
 });
 
 
-// --------------------
-// Next Slot
-// --------------------
+// Navigate to next slot
 app.get("/api/secure/grading/:slotId/next", requireAdminOrTA, (req, res) => {
   const slotId = sanitizeNumber(req.params.slotId, 1, 99);
   if (slotId === null) return res.status(400).json({ error: "Invalid slotId" });
@@ -1322,9 +1396,7 @@ app.get("/api/secure/grading/:slotId/next", requireAdminOrTA, (req, res) => {
 });
 
 
-// --------------------
-// SAVE GRADE + COMMENT HISTORY + GRADE CHANGE LOG
-// --------------------
+// Save grade, append comment history, and write to audit log
 app.post("/api/secure/grading/:signupId", requireAdminOrTA, (req, res) => {
   const signupId = sanitizeNumber(req.params.signupId, 1, 99);
   if (signupId === null) return res.status(400).json({ error: "Invalid signupId" });
@@ -1436,9 +1508,7 @@ app.post("/api/secure/grading/:signupId", requireAdminOrTA, (req, res) => {
 });
 
 
-// --------------------
-// COMMENT HISTORY PARSER (returns JSON list)
-// --------------------
+// Parse full grading comment history into JSON list
 app.get("/api/secure/grades/:signupId/history", requireAdminOrTA, (req, res) => {
   const signupId = sanitizeNumber(req.params.signupId, 1, 99);
   if (signupId === null) return res.status(400).json({ error: "Invalid signupId" });
@@ -1471,8 +1541,10 @@ app.get("/api/secure/grades/:signupId/history", requireAdminOrTA, (req, res) => 
 
 
 // --------------------
-// ADMIN endpoints (global)
+// ADMIN endpoints 
 // --------------------
+
+// Promote student → TA
 app.post("/api/admin/promote/:userId", authenticateJWT, requireRole("admin"), (req, res) => {
   const userId = sanitizeNumber(req.params.userId);
   if (userId === null) return res.status(400).json({ error: "Invalid userId" });
@@ -1486,6 +1558,7 @@ app.post("/api/admin/promote/:userId", authenticateJWT, requireRole("admin"), (r
   res.json({ message: `${user.username} promoted to TA` });
 });
 
+// Demote TA → student
 app.post("/api/admin/demote/:userId", authenticateJWT, requireRole("admin"), (req, res) => {
   const userId = sanitizeNumber(req.params.userId);
   if (userId === null) return res.status(400).json({ error: "Invalid userId" });
@@ -1499,7 +1572,7 @@ app.post("/api/admin/demote/:userId", authenticateJWT, requireRole("admin"), (re
   res.json({ message: `${user.username} demoted to student` });
 });
 
-// Reset password (admin)
+// Reset user password 
 app.post("/api/admin/reset-password/:userId", authenticateJWT, requireRole("admin"), (req, res) => {
   const userId = sanitizeNumber(req.params.userId);
   if (userId === null) return res.status(400).json({ error: "Invalid userId" });
@@ -1515,13 +1588,13 @@ app.post("/api/admin/reset-password/:userId", authenticateJWT, requireRole("admi
   res.json({ message: "Password reset", tempPassword: temp });
 });
 
-// View audit log (admin)
+// View audit log of system
 app.get("/api/admin/audit", authenticateJWT, requireRole("admin"), (req, res) => {
   const rows = db.prepare("SELECT a.*, u.username FROM audit_log a LEFT JOIN users u ON u.id = a.userId ORDER BY a.timestamp DESC LIMIT 500").all();
   res.json(rows);
 });
 
-// View all users in data base:
+// View all users in data base
 app.get("/api/secure/admin/users", authenticateJWT, requireRole("admin"), (req, res) => {
   const rows = db.prepare(`
     SELECT id, username, email, firstName, lastName, role
@@ -1532,6 +1605,7 @@ app.get("/api/secure/admin/users", authenticateJWT, requireRole("admin"), (req, 
   res.json(rows);
 });
 
+// Create user manually
 app.post("/api/admin/create-user", authenticateJWT, requireRole("admin"), (req, res) => {
   const username = sanitizeString(req.body.username, 50);
   const firstName = sanitizeString(req.body.firstName, 50);
@@ -1572,7 +1646,6 @@ app.post("/api/admin/create-user", authenticateJWT, requireRole("admin"), (req, 
 });
 
 // delete users
-
 app.delete("/api/admin/delete-user/:userId", authenticateJWT, requireRole("admin"), (req, res) => {
   const userId = sanitizeNumber(req.params.userId);
 
@@ -1593,312 +1666,12 @@ app.delete("/api/admin/delete-user/:userId", authenticateJWT, requireRole("admin
 });
 
 
-
-
-/*
-
-// ==========================
-// === COURSES ENDPOINTS ===
-// ==========================
-
-// Create a new course
-app.post("/api/courses", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
-  const courseName = sanitizeString(req.body.courseName, 100);
-  const section = sanitizeNumber(Number(req.body.section) || 1, 1, 99);
-
-  if (termCode === null) return res.status(400).json({ error: "Term code must be 1-9999" });
-  if (section === null) return res.status(400).json({ error: "Section must be 1-99" });
-  if (!courseName) return res.status(400).json({ error: "Course name required" });
-
-  try {
-    db.prepare(`INSERT INTO courses (termCode, courseName, section) VALUES (?, ?, ?)`)
-      .run(termCode, courseName, section);
-    res.status(201).json({ message: "Course created", termCode, section });
-  } catch (err) {
-    if (err.message.includes("UNIQUE"))
-      return res.status(400).json({ error: "Course already exists" });
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// Get all courses
-app.get("/api/courses", (req, res) => {
-  try {
-    res.json(db.prepare(`SELECT * FROM courses`).all());
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// Delete a course
-app.delete("/api/courses", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
-  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
-
-  if (termCode === null) return res.status(400).json({ error: "Invalid termCode" });
-
-  try {
-    const result = db.prepare(`DELETE FROM courses WHERE termCode=? AND section=?`).run(termCode, section);
-    if (!result.changes) return res.status(404).json({ error: "Course not found" });
-    res.json({ message: "Course deleted" });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ==========================
-// === MEMBERS ENDPOINTS ===
-// ==========================
-
-// Add members to a course
-app.post("/api/courses/members", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
-  const section = sanitizeNumber(Number(req.body.section) || 1, 1, 99);
-  const members = sanitizeArray(req.body.members, 50);
-
-  // Ensure course exists before adding members
-  const course = db.prepare(`SELECT * FROM courses WHERE termCode=? AND section=?`).get(termCode, section);
-  if (!course) return res.status(404).json({ error: "Course not found" });
-
-  const insert = db.prepare(`
-    INSERT INTO members (memberID, firstName, lastName, role, termCode, section)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
-
-  let added = 0, ignored = [];
-  for (const m of members) {
-    const id = sanitizeString(m.memberID, 8);
-    if (!id || id.length !== 8) continue;
-    try {
-      insert.run(id, sanitizeString(m.firstName, 200), sanitizeString(m.lastName, 200), sanitizeString(m.role, 10), termCode, section);
-      added++;
-    } catch (err) {
-      if (err.message.includes("UNIQUE")) ignored.push(id);
-    }
-  }
-  res.json({ addedCount: added, ignored });
-});
-
-// Get all members for a course
-app.get("/api/courses/members", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
-  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
-  const role = sanitizeString(req.query.role || "", 10);
-
-  let query = `SELECT * FROM members WHERE termCode=? AND section=?`;
-  const params = [termCode, section];
-  if (role) { query += " AND role=?"; params.push(role); }
-
-  try {
-    res.json(db.prepare(query).all(...params));
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// Delete selected members
-app.delete("/api/courses/members", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
-  const section = sanitizeNumber(Number(req.body.section) || 1, 1, 99);
-  const memberIDs = sanitizeArray(req.body.memberIDs, 50)
-    .map(id => sanitizeString(id, 8))
-    .filter(id => id.length === 8);
-
-  if (!memberIDs.length) return res.status(400).json({ error: "No valid member IDs" });
-
-  const placeholders = memberIDs.map(() => "?").join(",");
-  const query = `DELETE FROM members WHERE memberID IN (${placeholders}) AND termCode=? AND section=?`;
-
-  try {
-    const result = db.prepare(query).run(...memberIDs, termCode, section);
-    res.json({ deletedCount: result.changes });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ==========================
-// === SIGNUP SHEETS ===
-// ==========================
-
-// Create a new signup sheet
-app.post("/api/signup-sheets", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
-  const section = sanitizeNumber(Number(req.body.section) || 1, 1, 99);
-  const assignmentName = sanitizeString(req.body.assignmentName, 100);
-  const notBefore = sanitizeNumber(Number(req.body.notBefore));
-  const notAfter = sanitizeNumber(Number(req.body.notAfter));
-
-  try {
-    const info = db.prepare(`INSERT INTO signup_sheets (termCode, section, assignmentName, notBefore, notAfter) VALUES (?, ?, ?, ?, ?)`)
-      .run(termCode, section, assignmentName, notBefore, notAfter);
-    res.status(201).json({ message: "Signup sheet created", sheetID: info.lastInsertRowid });
-  } catch (err) { res.status(500).json({ error: err.message }); }
-});
-
-// Get signup sheets for a course
-app.get("/api/signup-sheets", (req, res) => {
-  const termCode = sanitizeNumber(Number(req.query.termCode), 1, 9999);
-  const section = sanitizeNumber(Number(req.query.section) || 1, 1, 99);
-  try {
-    res.json(db.prepare(`SELECT * FROM signup_sheets WHERE termCode=? AND section=?`).all(termCode, section));
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// Delete signup sheet
-app.delete("/api/signup-sheets/:sheetID", (req, res) => {
-  const sheetID = sanitizeNumber(Number(req.params.sheetID));
-  try {
-    const result = db.prepare(`DELETE FROM signup_sheets WHERE sheetID=?`).run(sheetID);
-    if (!result.changes) return res.status(404).json({ error: "Signup sheet not found" });
-    res.json({ message: "Signup sheet deleted" });
-  } catch (err) { res.status(500).json({ error: err.message }); }
-});
-
-// ==========================
-// === SLOTS ===
-// ==========================
-
-// Create slots for a signup sheet
-app.post("/api/slots", (req, res) => {
-  const sheetID = sanitizeNumber(Number(req.body.sheetID));
-  const start = sanitizeNumber(Number(req.body.start));
-  const slotDuration = sanitizeNumber(Number(req.body.slotDuration), 1, 240);
-  const numSlots = sanitizeNumber(Number(req.body.numSlots), 1, 99);
-  const maxMembers = sanitizeNumber(Number(req.body.maxMembers), 1, 99);
-
-  const insert = db.prepare(`INSERT INTO slots (sheetID, startTime, slotDuration, maxMembers) VALUES (?, ?, ?, ?)`);
-
-  let created = 0;
-  for (let i = 0; i < numSlots; i++) {
-    const startTime = start + i * slotDuration * 60; // create sequential slots
-    insert.run(sheetID, startTime, slotDuration, maxMembers);
-    created++;
-  }
-
-  res.status(201).json({ message: "Slots created", count: created });
-});
-
-// Get all slots for a sheet
-app.get("/api/slots", (req, res) => {
-  const sheetID = Number(req.query.sheetID);
-  try {
-    const slots = db.prepare(`SELECT slotID, sheetID, startTime, slotDuration, maxMembers FROM slots WHERE sheetID=? ORDER BY startTime ASC`).all(sheetID);
-    res.json(slots);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ==========================
-// === SIGNUPS ===
-// ==========================
-
-// Register a member for a slot
-app.post("/api/signups", (req, res) => {
-  const sheetID = sanitizeNumber(Number(req.body.sheetID));
-  const slotID = sanitizeNumber(Number(req.body.slotID));
-  const memberID = sanitizeString(req.body.memberID, 8);
-  const termCode = sanitizeNumber(Number(req.body.termCode), 1, 9999);
-  const section = sanitizeNumber(Number(req.body.section) || 1, 1, 99);
-
-  // Validate slot and member existence
-  const slot = db.prepare(`SELECT * FROM slots WHERE slotID=?`).get(slotID);
-  if (!slot) return res.status(404).json({ error: "Slot not found" });
-
-  const member = db.prepare(`SELECT * FROM members WHERE memberID=? AND termCode=? AND section=?`)
-    .get(memberID, termCode, section);
-  if (!member) return res.status(404).json({ error: "Member not found in this course" });
-
-  // Ensure slot not full and member not already signed up
-  const count = db.prepare(`SELECT COUNT(*) as cnt FROM signups WHERE slotID=?`).get(slotID).cnt;
-  if (count >= slot.maxMembers) return res.status(400).json({ error: "Slot is full" });
-
-  const existing = db.prepare(`SELECT * FROM signups WHERE slotID=? AND memberID=?`).get(slotID, memberID);
-  if (existing) return res.status(400).json({ error: "Member already signed up" });
-
-  // Add signup
-  db.prepare(`INSERT INTO signups (sheetID, slotID, memberID, termCode, section) VALUES (?, ?, ?, ?, ?)`)
-    .run(sheetID, slotID, memberID, termCode, section);
-  res.json({ message: "Member signed up" });
-});
-
-// ==========================
-// === GRADES ===
-// ==========================
-
-// Get all grades for a slot
-app.get("/api/grades/slot/:slotID", (req, res) => {
-  const slotID = sanitizeNumber(Number(req.params.slotID));
-  const slot = db.prepare(`SELECT * FROM slots WHERE slotID=?`).get(slotID);
-  if (!slot) return res.status(404).json({ error: "Slot not found" });
-
-  const members = db.prepare(`
-    SELECT m.memberID, m.firstName, m.lastName, m.role, g.grade, g.comment
-    FROM signups s
-    JOIN members m ON s.memberID=m.memberID AND s.termCode=m.termCode AND s.section=m.section
-    LEFT JOIN grades g ON g.slotID=s.slotID AND g.memberID=s.memberID
-    WHERE s.slotID=?
-  `).all(slotID);
-
-  res.json({ slot, members });
-});
-
-// Add or update a grade
-app.post("/api/grades", (req, res) => {
-  const memberID = sanitizeString(req.body.memberID, 8);
-  const slotID = sanitizeNumber(Number(req.body.slotID));
-  const grade = sanitizeNumber(Number(req.body.grade), 0, 999);
-  const comment = sanitizeString(req.body.comment || "", 500);
-
-  const existing = db.prepare(`SELECT * FROM grades WHERE memberID=? AND slotID=?`).get(memberID, slotID);
-
-  if (existing) {
-    const newComment = comment ? (existing.comment ? existing.comment + "\n" + comment : comment) : existing.comment;
-    db.prepare(`UPDATE grades SET grade=?, comment=? WHERE memberID=? AND slotID=?`)
-      .run(grade, newComment, memberID, slotID);
-    res.json({ message: "Grade updated" });
-  } else {
-    db.prepare(`INSERT INTO grades (memberID, slotID, grade, comment) VALUES (?, ?, ?, ?)`)
-      .run(memberID, slotID, grade, comment);
-    res.status(201).json({ message: "Grade created" });
-  }
-});
-*/
-
-// debug
-
-const test = db.prepare("SELECT * FROM course_members WHERE userId = 4;");
-console.log(test.all());  // Execute the query to get all rows
-
-const test2 = db.prepare(`
-  SELECT sl.*, c.courseName 
-  FROM signups su 
-  JOIN slots sl ON su.slotId = sl.id 
-  JOIN signup_sheets ss ON sl.sheetId = ss.id 
-  JOIN courses c ON ss.courseId = c.id 
-  WHERE su.userId = 4;
-`);
-console.log(test2.all());  // Execute the query to get all matching rows
-
-
-const test3 = db.prepare("SELECT * FROM course_members WHERE userId = 4;");
-console.log(test3.all());  // Execute the query to get all rows
-
-
-
-
-
-
 // ==========================
 // Serve Frontend + Start Server
 // ==========================
 
-
-
-
+// Serve static client files
 app.use(express.static(path.resolve(__dirname, "../client")));
+
+// Start server
 app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));

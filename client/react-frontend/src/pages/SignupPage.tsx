@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import RoleNavBar from "../components/RoleNavBar";
 
+// Basic course information
 interface Course {
   id: number;
   termCode: string;
@@ -8,6 +9,7 @@ interface Course {
   section: string;
 }
 
+// Info about each signup sheet
 interface Sheet {
   id: number;
   assignmentName: string;
@@ -15,6 +17,7 @@ interface Sheet {
   notAfter: string | null;
 }
 
+// Info about each time slot
 interface Slot {
   id: number;
   startTime: string;
@@ -23,34 +26,44 @@ interface Slot {
 }
 
 export default function SignupPage() {
+  // -------------------------------
   // COURSE STATE
+  // -------------------------------
   const [courses, setCourses] = useState<Course[]>([]);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
 
+  // -------------------------------
   // SHEET STATE
+  // -------------------------------
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<Sheet | null>(null);
 
+  // -------------------------------
   // SLOT STATE
+  // -------------------------------
   const [slots, setSlots] = useState<Slot[]>([]);
-  const [editSlot, setEditSlot] = useState<Slot | null>(null);
+  const [editSlot, setEditSlot] = useState<Slot | null>(null); // slot being edited
 
-  // MESSAGES
+  // Status message (errors / success)
   const [message, setMessage] = useState("");
 
-  // SHEET FORM
+  // -------------------------------
+  // SHEET FORM VALUES
+  // -------------------------------
   const [assignmentName, setAssignmentName] = useState("");
   const [notBefore, setNotBefore] = useState("");
   const [notAfter, setNotAfter] = useState("");
 
-  // SLOT FORM
+  // -------------------------------
+  // SLOT FORM VALUES
+  // -------------------------------
   const [slotStart, setSlotStart] = useState("");
   const [slotEnd, setSlotEnd] = useState("");
   const [slotMax, setSlotMax] = useState(1);
 
-  // -------------------------------------------
-  // LOAD COURSES
-  // -------------------------------------------
+  // ============================================================
+  // LOAD ALL COURSES (public endpoint)
+  // ============================================================
   useEffect(() => {
     async function loadCourses() {
       const res = await fetch("http://localhost:8080/api/open/courses");
@@ -60,9 +73,9 @@ export default function SignupPage() {
     loadCourses();
   }, []);
 
-  // -------------------------------------------
-  // LOAD SHEETS FOR THE SELECTED COURSE
-  // -------------------------------------------
+  // ============================================================
+  // LOAD SHEETS for selected course
+  // ============================================================
   async function loadSheets(courseId: number) {
     const res = await fetch(
       `http://localhost:8080/api/secure/courses/${courseId}/sheets`,
@@ -71,17 +84,16 @@ export default function SignupPage() {
 
     const data = await res.json();
 
-    if (res.ok) {
-      setSheets(data);
-    } else {
+    if (res.ok) setSheets(data);
+    else {
       setMessage(data.error);
-      setSheets([]); // reset in case of error
+      setSheets([]); // clear on error
     }
   }
 
-  // -------------------------------------------
-  // LOAD SLOTS FOR THE SELECTED SHEET
-  // -------------------------------------------
+  // ============================================================
+  // LOAD SLOTS for selected sheet
+  // ============================================================
   async function loadSlots(sheetId: number) {
     const res = await fetch(
       `http://localhost:8080/api/secure/sheets/${sheetId}/slots`,
@@ -90,21 +102,21 @@ export default function SignupPage() {
 
     const data = await res.json();
 
-    if (res.ok) {
-      setSlots(data);
-    } else {
+    if (res.ok) setSlots(data);
+    else {
       setMessage(data.error);
-      setSlots([]);
+      setSlots([]); // clear on error
     }
   }
 
-  // -------------------------------------------
-  // CREATE SHEET
-  // -------------------------------------------
+  // ============================================================
+  // CREATE A NEW SHEET
+  // ============================================================
   async function createSheet(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedCourse) return;
 
+    // Send POST request to backend
     const res = await fetch(
       `http://localhost:8080/api/secure/courses/${selectedCourse.id}/sheets`,
       {
@@ -122,18 +134,18 @@ export default function SignupPage() {
     const data = await res.json();
     setMessage(data.message || data.error);
 
+    // On success, clear fields and reload sheets
     if (res.ok) {
       setAssignmentName("");
       setNotBefore("");
       setNotAfter("");
-
       await loadSheets(selectedCourse.id);
     }
   }
 
-  // -------------------------------------------
+  // ============================================================
   // DELETE SHEET
-  // -------------------------------------------
+  // ============================================================
   async function deleteSheet(sheetId: number) {
     if (!window.confirm("Delete this signup sheet?")) return;
 
@@ -145,6 +157,7 @@ export default function SignupPage() {
     const data = await res.json();
     setMessage(data.message || data.error);
 
+    // Reset if successful
     if (res.ok && selectedCourse) {
       setSelectedSheet(null);
       setSlots([]);
@@ -152,9 +165,9 @@ export default function SignupPage() {
     }
   }
 
-  // -------------------------------------------
-  // CREATE SLOT
-  // -------------------------------------------
+  // ============================================================
+  // CREATE NEW SLOT
+  // ============================================================
   async function createSlot(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedSheet) return;
@@ -176,6 +189,7 @@ export default function SignupPage() {
     const data = await res.json();
     setMessage(data.message || data.error);
 
+    // Reset slot form if successful
     if (res.ok) {
       setSlotStart("");
       setSlotEnd("");
@@ -184,12 +198,13 @@ export default function SignupPage() {
     }
   }
 
-  // -------------------------------------------
-  // SAVE SLOT EDIT
-  // -------------------------------------------
+  // ============================================================
+  // SAVE EDITED SLOT
+  // ============================================================
   async function saveSlotEdit() {
     if (!editSlot || !selectedSheet) return;
 
+    // PUT update
     const res = await fetch(
       `http://localhost:8080/api/secure/slots/${editSlot.id}`,
       {
@@ -204,41 +219,36 @@ export default function SignupPage() {
     setMessage(data.message || data.error);
 
     if (res.ok) {
-      setEditSlot(null);
+      setEditSlot(null); // close modal
       loadSlots(selectedSheet.id);
     }
   }
 
-  // -------------------------------------------
+  // ============================================================
   // DELETE SLOT
-  // -------------------------------------------
+  // ============================================================
   async function deleteSlot(slotId: number) {
     if (!window.confirm("Delete this slot?")) return;
 
     const res = await fetch(
       `http://localhost:8080/api/secure/slots/${slotId}`,
-      {
-        method: "DELETE",
-        credentials: "include",
-      }
+      { method: "DELETE", credentials: "include" }
     );
 
     const data = await res.json();
     setMessage(data.message || data.error);
 
-    if (res.ok && selectedSheet) {
-      loadSlots(selectedSheet.id);
-    }
+    if (res.ok && selectedSheet) loadSlots(selectedSheet.id);
   }
 
-  // Helper to format datetime
+  // Convert "2025-01-01T10:30:00Z" → "2025-01-01T10:30"
   function toLocalDatetime(dt: string) {
     return dt ? dt.slice(0, 16) : "";
   }
 
-  // ===========================================
-  // RENDER UI
-  // ===========================================
+  // ============================================================
+  // UI RENDER
+  // ============================================================
   return (
     <>
       <RoleNavBar />
@@ -248,7 +258,9 @@ export default function SignupPage() {
 
         {message && <div className="alert alert-info">{message}</div>}
 
-        {/* COURSES */}
+        {/* ---------------------------------------------------------
+           COURSE LIST
+        --------------------------------------------------------- */}
         <h4 className="mt-4">Select Course</h4>
         <table className="table table-striped mt-2">
           <thead>
@@ -259,12 +271,14 @@ export default function SignupPage() {
               <th></th>
             </tr>
           </thead>
+
           <tbody>
             {courses.map((c) => (
               <tr key={c.id}>
                 <td>{c.termCode}</td>
                 <td>{c.courseName}</td>
                 <td>{c.section}</td>
+
                 <td>
                   <button
                     className="btn btn-primary btn-sm"
@@ -283,18 +297,22 @@ export default function SignupPage() {
           </tbody>
         </table>
 
-        {/* SHEETS */}
+        {/* ---------------------------------------------------------
+           SHEETS FOR SELECTED COURSE
+        --------------------------------------------------------- */}
         {selectedCourse && (
           <>
             <h3 className="mt-4">
               Sheets for {selectedCourse.courseName} ({selectedCourse.section})
             </h3>
 
+            {/* Create Sheet Form */}
             <div className="card p-3 mt-3">
               <h5>Create New Sheet</h5>
 
               <form onSubmit={createSheet}>
                 <div className="row mt-2">
+                  {/* Assignment name */}
                   <div className="col">
                     <input
                       className="form-control"
@@ -305,6 +323,7 @@ export default function SignupPage() {
                     />
                   </div>
 
+                  {/* notBefore datetime */}
                   <div className="col">
                     <input
                       type="datetime-local"
@@ -314,6 +333,7 @@ export default function SignupPage() {
                     />
                   </div>
 
+                  {/* notAfter datetime */}
                   <div className="col">
                     <input
                       type="datetime-local"
@@ -330,6 +350,7 @@ export default function SignupPage() {
               </form>
             </div>
 
+            {/* List of Sheets */}
             <table className="table table-bordered mt-3">
               <thead>
                 <tr>
@@ -339,13 +360,16 @@ export default function SignupPage() {
                   <th></th>
                 </tr>
               </thead>
+
               <tbody>
                 {sheets.map((s) => (
                   <tr key={s.id}>
                     <td>{s.assignmentName}</td>
                     <td>{s.notBefore ?? "-"}</td>
                     <td>{s.notAfter ?? "-"}</td>
+
                     <td>
+                      {/* Load slots for selected sheet */}
                       <button
                         className="btn btn-outline-primary btn-sm me-2"
                         onClick={() => {
@@ -356,6 +380,7 @@ export default function SignupPage() {
                         Slots
                       </button>
 
+                      {/* Delete sheet */}
                       <button
                         className="btn btn-danger btn-sm"
                         onClick={() => deleteSheet(s.id)}
@@ -370,18 +395,22 @@ export default function SignupPage() {
           </>
         )}
 
-        {/* SLOTS */}
+        {/* ---------------------------------------------------------
+           SLOTS FOR SELECTED SHEET
+        --------------------------------------------------------- */}
         {selectedSheet && (
           <>
             <h3 className="mt-5">
               Slots for: {selectedSheet.assignmentName}
             </h3>
 
-            {/* Create Slot */}
+            {/* Add new slot */}
             <div className="card p-3 mt-3">
               <h5>Create Slot</h5>
+
               <form onSubmit={createSlot}>
                 <div className="row mt-2">
+                  {/* Start time */}
                   <div className="col">
                     <label>Start</label>
                     <input
@@ -393,6 +422,7 @@ export default function SignupPage() {
                     />
                   </div>
 
+                  {/* End time */}
                   <div className="col">
                     <label>End</label>
                     <input
@@ -404,6 +434,7 @@ export default function SignupPage() {
                     />
                   </div>
 
+                  {/* Max members */}
                   <div className="col">
                     <label>Max Members</label>
                     <input
@@ -411,14 +442,14 @@ export default function SignupPage() {
                       className="form-control"
                       min={1}
                       value={slotMax}
-                      onChange={(e) =>
-                        setSlotMax(Number(e.target.value))
-                      }
+                      onChange={(e) => setSlotMax(Number(e.target.value))}
                     />
                   </div>
                 </div>
 
-                <button className="btn btn-success mt-3">Add Slot</button>
+                <button className="btn btn-success mt-3">
+                  Add Slot
+                </button>
               </form>
             </div>
 
@@ -439,7 +470,9 @@ export default function SignupPage() {
                     <td>{sl.startTime}</td>
                     <td>{sl.endTime}</td>
                     <td>{sl.maxMembers}</td>
+
                     <td>
+                      {/* Edit slot */}
                       <button
                         className="btn btn-outline-primary btn-sm me-2"
                         onClick={() => setEditSlot(sl)}
@@ -447,6 +480,7 @@ export default function SignupPage() {
                         Edit
                       </button>
 
+                      {/* Delete slot */}
                       <button
                         className="btn btn-danger btn-sm"
                         onClick={() => deleteSlot(sl.id)}
@@ -465,6 +499,7 @@ export default function SignupPage() {
                 <h5>Edit Slot</h5>
 
                 <div className="row mt-2">
+                  {/* Edit start */}
                   <div className="col">
                     <label>Start</label>
                     <input
@@ -477,6 +512,7 @@ export default function SignupPage() {
                     />
                   </div>
 
+                  {/* Edit end */}
                   <div className="col">
                     <label>End</label>
                     <input
@@ -489,6 +525,7 @@ export default function SignupPage() {
                     />
                   </div>
 
+                  {/* Edit max members */}
                   <div className="col">
                     <label>Max Members</label>
                     <input
@@ -507,7 +544,10 @@ export default function SignupPage() {
                 </div>
 
                 <div className="mt-3">
-                  <button className="btn btn-success me-2" onClick={saveSlotEdit}>
+                  <button
+                    className="btn btn-success me-2"
+                    onClick={saveSlotEdit}
+                  >
                     Save
                   </button>
 

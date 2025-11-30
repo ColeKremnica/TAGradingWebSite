@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import RoleNavBar from "../components/RoleNavBar";
 
+// Student info returned from backend while grading
 interface Student {
   signupId: number;
   userId: number;
@@ -13,6 +14,7 @@ interface Student {
   comment: string | null;
 }
 
+// Slot metadata returned by backend
 interface SlotInfo {
   id: number;
   startTime: string;
@@ -22,100 +24,112 @@ interface SlotInfo {
 }
 
 export default function GradingPage() {
+  // Slot ID pulled from URL ( /grading/:slotId )
   const { slotId } = useParams();
+
+  // For navigating between slots or back to previous view
   const navigate = useNavigate();
 
+  // Slot info + enrolled students
   const [slot, setSlot] = useState<SlotInfo | null>(null);
   const [students, setStudents] = useState<Student[]>([]);
+
+  // Global UI message (errors, success messages)
   const [message, setMessage] = useState("");
 
-  // Grade modal state
+  // Modal state for grading
   const [modalOpen, setModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
 
+  // Editable grade values
   const [editMark, setEditMark] = useState("");
   const [editBonus, setEditBonus] = useState("");
   const [editPenalty, setEditPenalty] = useState("");
   const [editComment, setEditComment] = useState("");
 
-  // History modal
+  // Grade history modal state
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [historyList, setHistoryList] = useState<any[]>([]);
 
   // -------------------------------------------------------
-  // Load slot and enrolled students
+  // Load slot info + students enrolled in this slot
   // -------------------------------------------------------
   async function loadSlot(id: string | undefined) {
-  if (!id) return;
+    if (!id) return;
 
-  const res = await fetch(
-    `http://localhost:8080/api/secure/grades/${id}/current`,
-    { credentials: "include" }
-  );
+    const res = await fetch(
+      `http://localhost:8080/api/secure/grades/${id}/current`,
+      { credentials: "include" }
+    );
 
-  const data = await res.json();
-  setMessage(data.error || "");
+    const data = await res.json();
+    setMessage(data.error || "");
 
-  if (res.ok) {
-    setSlot(data.slot);
-    setStudents(data.students);
+    if (res.ok) {
+      setSlot(data.slot);
+      setStudents(data.students);
+    }
   }
-}
 
+  // Load when slotId in URL changes
   useEffect(() => {
     loadSlot(slotId);
   }, [slotId]);
 
+
   // -------------------------------------------------------
-  // Prev / Next slot
+  // Navigation between slots (previous / next in same sheet)
   // -------------------------------------------------------
   async function goPrev() {
-  if (!slot) return;
-  const res = await fetch(
-    `http://localhost:8080/api/secure/grading/${slot.id}/prev`,
-    { credentials: "include" }
-  );
-  const data = await res.json();
-  if (res.ok) navigate(`/grading/${data.id}`);
-  else setMessage(data.error);
-}
+    if (!slot) return;
+    const res = await fetch(
+      `http://localhost:8080/api/secure/grading/${slot.id}/prev`,
+      { credentials: "include" }
+    );
+    const data = await res.json();
+    if (res.ok) navigate(`/grading/${data.id}`);
+    else setMessage(data.error);
+  }
 
-async function goNext() {
-  if (!slot) return;
-  const res = await fetch(
-    `http://localhost:8080/api/secure/grading/${slot.id}/next`,
-    { credentials: "include" }
-  );
-  const data = await res.json();
-  if (res.ok) navigate(`/grading/${data.id}`);
-  else setMessage(data.error);
-}
+  async function goNext() {
+    if (!slot) return;
+    const res = await fetch(
+      `http://localhost:8080/api/secure/grading/${slot.id}/next`,
+      { credentials: "include" }
+    );
+    const data = await res.json();
+    if (res.ok) navigate(`/grading/${data.id}`);
+    else setMessage(data.error);
+  }
+
 
   // -------------------------------------------------------
-  // Grade history modal
+  // Open grade history modal
   // -------------------------------------------------------
   async function openHistoryModal(signupId: number) {
-  const res = await fetch(
-    `http://localhost:8080/api/secure/grades/${signupId}/history`,
-    { credentials: "include" }
-  );
+    const res = await fetch(
+      `http://localhost:8080/api/secure/grades/${signupId}/history`,
+      { credentials: "include" }
+    );
 
-  const data = await res.json();
+    const data = await res.json();
 
-  if (res.ok) {
-    setHistoryList(data.history);
-    setHistoryModalOpen(true);
-  } else {
-    setMessage(data.error);
+    if (res.ok) {
+      setHistoryList(data.history);
+      setHistoryModalOpen(true);
+    } else {
+      setMessage(data.error);
+    }
   }
- }
+
 
   // -------------------------------------------------------
-  // Grade modal
+  // Open grade editing modal
   // -------------------------------------------------------
   function openModal(s: Student) {
     setEditingStudent(s);
 
+    // Fill inputs with existing values or blank
     setEditMark(s.mark !== null ? String(s.mark) : "");
     setEditBonus(s.bonus !== null ? String(s.bonus) : "");
     setEditPenalty(s.penalty !== null ? String(s.penalty) : "");
@@ -124,17 +138,20 @@ async function goNext() {
     setModalOpen(true);
   }
 
+  // Close the modal and reset editing state
   function closeModal() {
     setModalOpen(false);
     setEditingStudent(null);
   }
 
+
   // -------------------------------------------------------
-  // Save grade
+  // Save grade to backend
   // -------------------------------------------------------
   async function saveGrade() {
     if (!editingStudent) return;
 
+    // Backend requires a comment for every edit
     if (!editComment.trim()) {
       setMessage("A comment is required.");
       return;
@@ -160,25 +177,33 @@ async function goNext() {
 
     if (res.ok) {
       closeModal();
-      loadSlot(slotId);
+      loadSlot(slotId); // refresh data
     }
   }
 
+
   // -------------------------------------------------------
-  // Render
+  // If slot has not loaded yet
   // -------------------------------------------------------
   if (!slot) return <p className="mt-4">Loading slot...</p>;
 
+
+  // -------------------------------------------------------
+  // RENDER UI
+  // -------------------------------------------------------
   return (
     <>
       <RoleNavBar />
+
       <div className="container mt-4">
         <h2>Grading Mode</h2>
 
         {message && <div className="alert alert-info">{message}</div>}
 
+        {/* Slot info + navigation */}
         <div className="card p-3 mt-3">
           <h4>{slot.assignmentName}</h4>
+
           <p>
             <strong>Slot:</strong> {slot.startTime} → {slot.endTime}
           </p>
@@ -186,6 +211,7 @@ async function goNext() {
           <button className="btn btn-outline-primary me-2" onClick={goPrev}>
             ← Previous Slot
           </button>
+
           <button className="btn btn-outline-primary" onClick={goNext}>
             Next Slot →
           </button>
@@ -198,7 +224,9 @@ async function goNext() {
           </button>
         </div>
 
+        {/* Students table */}
         <h4 className="mt-4">Students in this slot</h4>
+
         <table className="table table-striped mt-2">
           <thead>
             <tr>
@@ -214,6 +242,7 @@ async function goNext() {
 
           <tbody>
             {students.map((s) => {
+              // Compute final mark (0–100 clamp)
               const raw = (s.mark ?? 0) + (s.bonus ?? 0) - (s.penalty ?? 0);
               const final = Math.max(0, Math.min(100, raw));
 
@@ -225,6 +254,7 @@ async function goNext() {
                   <td>{s.penalty ?? "-"}</td>
                   <td>{isNaN(raw) ? "-" : final}</td>
 
+                  {/* History modal button */}
                   <td>
                     <button
                       className="btn btn-secondary btn-sm"
@@ -234,6 +264,7 @@ async function goNext() {
                     </button>
                   </td>
 
+                  {/* Grade modal button */}
                   <td>
                     <button
                       className="btn btn-primary btn-sm"
@@ -248,7 +279,9 @@ async function goNext() {
           </tbody>
         </table>
 
-        {/* Grade Modal */}
+        {/* ---------------------------------------------------
+            Grade Modal
+        ----------------------------------------------------*/}
         {modalOpen && editingStudent && (
           <div className="card p-4 mt-4 border border-primary">
             <h5>
@@ -301,6 +334,7 @@ async function goNext() {
               <button className="btn btn-success me-2" onClick={saveGrade}>
                 Save
               </button>
+
               <button className="btn btn-secondary" onClick={closeModal}>
                 Cancel
               </button>
@@ -308,7 +342,9 @@ async function goNext() {
           </div>
         )}
 
-        {/* History Modal */}
+        {/* ---------------------------------------------------
+            History Modal
+        ----------------------------------------------------*/}
         {historyModalOpen && (
           <div className="card p-4 mt-4 border border-secondary">
             <h5>Comment History</h5>

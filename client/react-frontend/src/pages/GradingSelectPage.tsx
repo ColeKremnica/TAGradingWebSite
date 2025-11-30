@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import RoleNavBar from "../components/RoleNavBar";
 
+// Basic course info
 interface Course {
   id: number;
   termCode: string;
@@ -9,11 +10,13 @@ interface Course {
   section: string;
 }
 
+// Info about each signup sheet
 interface Sheet {
   id: number;
   assignmentName: string;
 }
 
+// Slot info for grading
 interface Slot {
   id: number;
   startTime: string;
@@ -21,17 +24,22 @@ interface Slot {
 }
 
 export default function GradingSelectPage() {
+  // All courses (public fetch)
   const [courses, setCourses] = useState<Course[]>([]);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
 
+  // Sheets for a selected course
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<Sheet | null>(null);
 
+  // Slots for a selected sheet
   const [slots, setSlots] = useState<Slot[]>([]);
+
+  // UI message (errors / notices)
   const [message, setMessage] = useState("");
 
   // --------------------------------------------------------
-  // Load courses
+  // Load all courses (open endpoint)
   // --------------------------------------------------------
   async function loadCourses() {
     const res = await fetch("http://localhost:8080/api/open/courses");
@@ -39,12 +47,14 @@ export default function GradingSelectPage() {
     setCourses(data);
   }
 
+  // Load list of courses on component mount
   useEffect(() => {
     loadCourses();
   }, []);
 
   // --------------------------------------------------------
-  // Load sheets for course (secure)
+  // Load all signup sheets for a specific course
+  // (TA/Admin only - secure)
   // --------------------------------------------------------
   async function loadSheets(courseId: number) {
     const res = await fetch(
@@ -62,7 +72,7 @@ export default function GradingSelectPage() {
   }
 
   // --------------------------------------------------------
-  // Load slots for a sheet (secure)
+  // Load all slots for a selected sheet
   // --------------------------------------------------------
   async function loadSlots(sheetId: number) {
     const res = await fetch(
@@ -80,7 +90,7 @@ export default function GradingSelectPage() {
   }
 
   // --------------------------------------------------------
-  // UI Render
+  // UI
   // --------------------------------------------------------
   return (
     <>
@@ -117,6 +127,7 @@ export default function GradingSelectPage() {
                       <button
                         className="btn btn-primary btn-sm"
                         onClick={() => {
+                          // When selecting, store course and load its sheets
                           setSelectedCourse(c);
                           setSelectedSheet(null);
                           loadSheets(c.id);
@@ -141,6 +152,7 @@ export default function GradingSelectPage() {
               Sheets for {selectedCourse.courseName} ({selectedCourse.section})
             </h4>
 
+            {/* Go back to course list */}
             <button
               className="btn btn-secondary mb-3"
               onClick={() => {
@@ -167,6 +179,7 @@ export default function GradingSelectPage() {
                       <button
                         className="btn btn-primary btn-sm"
                         onClick={() => {
+                          // When selecting sheet, load slots
                           setSelectedSheet(s);
                           loadSlots(s.id);
                         }}
@@ -192,6 +205,7 @@ export default function GradingSelectPage() {
           <div className="mt-5">
             <h4>Slots for {selectedSheet.assignmentName}</h4>
 
+            {/* Back to sheets */}
             <button
               className="btn btn-secondary mb-3 me-2"
               onClick={() => {
@@ -202,6 +216,7 @@ export default function GradingSelectPage() {
               ← Back to Sheets
             </button>
 
+            {/* Full reset back to courses */}
             <button
               className="btn btn-secondary mb-3"
               onClick={() => {
@@ -229,6 +244,7 @@ export default function GradingSelectPage() {
                     <td>{sl.startTime}</td>
                     <td>{sl.endTime}</td>
                     <td>
+                      {/* Link to grading page for this slot */}
                       <Link
                         to={`/grading/${sl.id}`}
                         className="btn btn-success btn-sm"

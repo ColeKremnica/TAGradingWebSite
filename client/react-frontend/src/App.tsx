@@ -1,7 +1,7 @@
 import './App.css'
 
 import { Routes, Route } from "react-router-dom";
-
+// imports all pages routes
 import LoginPage from "./pages/LoginPage";
 import FirstLoginPage from "./pages/FirstLoginPage";
 import CoursesPage from "./pages/CoursesPage";
